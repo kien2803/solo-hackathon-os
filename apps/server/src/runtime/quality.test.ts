@@ -88,6 +88,10 @@ describe('M4 quality system', () => {
     expect(res.body.description).toContain('provider exploded');
     expect(res.body.description).toContain(run.tracePath);
     expect(res.body.projectId).toBe(proj.id);
+
+    // Idempotent — a second escalate returns the same debug task.
+    const again = await call('POST', `/api/runs/${run.id}/escalate`);
+    expect(again.body.id).toBe(res.body.id);
   });
 
   it('refuses to escalate a non-failed run', async () => {

@@ -77,6 +77,10 @@ export function registerRuntimeRoutes(app: FastifyInstance, s: Services): void {
       throw new DomainError('NOT_FAILED', 'only failed or timeout runs can be escalated');
     }
     const task = s.tasks.get(run.taskId);
+    // Idempotent: re-escalating the same run returns the existing debug task.
+    const existing = s.tasks.list(run.projectId).find(t =>
+      t.assignedAgent === 'debugger' && t.description.includes(run.id));
+    if (existing) return existing;
     const dbg = s.tasks.create({
       projectId: run.projectId,
       title: `Debug: ${task.title}`,

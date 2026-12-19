@@ -1,6 +1,6 @@
 import type {
   Project, AgentTask, Agent, Artifact, ActivityEvent,
-  ApprovalRequest, WorkspaceFile, TaskStatus,
+  ApprovalRequest, WorkspaceFile, TaskStatus, AgentRun, ProviderInfo, TraceStep,
 } from '@shos/shared';
 
 export class ApiError extends Error {
@@ -69,4 +69,11 @@ export const api = {
     get<ApprovalRequest[]>(`/api/projects/${projectId}/approvals${status ? `?status=${status}` : ''}`),
   decideApproval: (id: string, decision: 'approved' | 'rejected' | 'changes_requested', resolution?: string) =>
     post<ApprovalRequest>(`/api/approvals/${id}/decide`, { decision, resolution }),
+
+  // agent runtime (M2)
+  providerInfo: () => get<ProviderInfo>('/api/runtime/provider'),
+  runTask: (id: string) => post<AgentRun>(`/api/tasks/${id}/run`),
+  taskRuns: (id: string) => get<AgentRun[]>(`/api/tasks/${id}/runs`),
+  projectRuns: (projectId: string) => get<AgentRun[]>(`/api/projects/${projectId}/runs`),
+  getRun: (id: string) => get<AgentRun & { trace: { steps: TraceStep[] } | null }>(`/api/runs/${id}`),
 };

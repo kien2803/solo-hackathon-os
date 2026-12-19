@@ -112,6 +112,29 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX idx_approvals_project ON approvals(project_id, status);
     `,
   },
+  {
+    version: 2,
+    sql: `
+      CREATE TABLE agent_runs (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id),
+        task_id TEXT NOT NULL REFERENCES tasks(id),
+        agent_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        demo INTEGER NOT NULL DEFAULT 1,
+        status TEXT NOT NULL DEFAULT 'running',
+        iterations INTEGER NOT NULL DEFAULT 0,
+        artifacts_written INTEGER NOT NULL DEFAULT 0,
+        summary TEXT NOT NULL DEFAULT '',
+        error TEXT NOT NULL DEFAULT '',
+        trace_path TEXT,
+        started_at TEXT NOT NULL,
+        finished_at TEXT
+      );
+      CREATE INDEX idx_runs_task ON agent_runs(task_id);
+      CREATE INDEX idx_runs_project ON agent_runs(project_id);
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

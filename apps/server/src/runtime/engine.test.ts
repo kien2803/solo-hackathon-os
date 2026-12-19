@@ -1,0 +1,120 @@
+import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildApp } from '../app.js';
+import type { FastifyInstance } from 'fastify';
+
+let dir: string;
+let app: FastifyInstance;
+
+beforeEach(async () => {
+  dir = mkdtempSync(join(tmpdir(), 'shos-runtime-'));
+  app = buildApp(dir);
+  await app.ready();
+});
+afterEach(async () => {
+  await app.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+async function call(method: string, path: string, body?: unknown) {
+  const res = await app.inject({
+    method: method as 'GET',
+    url: path,
+    payload: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+  });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return { status: res.statusCode, body: res.json() as any };
+}
+
+async function setupTask(agentId = 'research') {
+  const proj = (await call('POST', '/api/projects', { name: 'RunP', goal: 'test runs' })).body;
+  const task = (await call('POST', `/api/projects/${proj.id}/tasks`, {
+    title: 'Research the problem', assignedAgent: agentId,
+    acceptanceCriteria: ['report written'],
+  })).body;
+  return { proj, task };
+}
+
+describe('GET /api/runtime/provider', () => {
+  it('reports demo mode when no LLM env configured', async () => {
+    const res = await call('GET', '/api/runtime/provider');
+    expect(res.status).toBe(200);
+    expect(res.body.demo).toBe(true);
+    expect(res.body.name).toBe('demo');
+  });
+});
+
+describe('POST /api/tasks/:id/run', () => {
+  it('runs an agent end-to-end: artifacts written, run recorded, task → review', async () => {
+    const { proj, task } = await setupTask();
+    const res = await call('POST', `/api/tasks/${task.id}/run`);
+    expect(res.status).toBe(202);
+
+    const run = res.body;
+    expect(run.status).toBe('completed');
+    expect(run.demo).toBe(true);
+    expect(run.provider).toBe('demo');
+    expect(run.artifactsWritten).toBe(1);
+    expect(run.iterations).toBeGreaterThanOrEqual(2);
+    expect(run.agentId).toBe('research');
+
+    // Deliverable actually exists in the workspace + registry
+    const arts = (await call('GET', `/api/projects/${proj.id}/artifacts`)).body;
+    expect(arts).toHaveLength(1);
+    expect(arts[0].path).toBe('research/research-report.md');
+    const ws = join(dir, 'workspaces', proj.id, 'research', 'research-report.md');
+    expect(existsSync(ws)).toBe(true);
+    expect(readFileSync(ws, 'utf8')).toContain('DEMO MODE');
+
+    // Trace written
+    const traceFile = join(dir, 'workspaces', proj.id, 'logs', 'agent-traces', `${run.id}.json`);
+    expect(existsSync(traceFile)).toBe(true);
+    const trace = JSON.parse(readFileSync(traceFile, 'utf8'));
+    const kinds = trace.steps.map((s: { kind: string }) => s.kind);
+    expect(kinds).toContain('llm_call');
+    expect(kinds).toContain('tool_call');
+    expect(kinds).toContain('final');
+
+    // Task moved to review → approval pending
+    const updated = (await call('GET', `/api/tasks/${task.id}`)).body;
+    expect(updated.status).toBe('review');
+    const approvals = (await call('GET', `/api/projects/${proj.id}/approvals?status=pending`)).body;
+    expect(approvals).toHaveLength(1);
+    expect(approvals[0].taskId).toBe(task.id);
+  });
+
+  it('blocks a tool call the agent lacks capability for (capability gate)', async () => {
+    // Debugger has workspace.read but NOT artifact.write → write denied → demo aborts honestly
+    const { task } = await setupTask('debugger');
+    const res = await call('POST', `/api/tasks/${task.id}/run`);
+    expect(res.status).toBe(202);
+    expect(res.body.artifactsWritten).toBe(0);
+    expect(res.body.summary).toContain('Blocked');
+    const t2 = (await call('GET', `/api/tasks/${task.id}`)).body;
+    expect(t2.status).toBe('in_progress'); // no artifact → no review push
+  });
+
+  it('rejects running a task assigned to a human', async () => {
+    const proj = (await call('POST', '/api/projects', { name: 'HP' })).body;
+    const task = (await call('POST', `/api/projects/${proj.id}/tasks`, {
+      title: 'human task', assignedAgent: 'human',
+    })).body;
+    const res = await call('POST', `/api/tasks/${task.id}/run`);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('BAD_ASSIGNEE');
+  });
+
+  it('lists runs for a task and serves the trace via /api/runs/:id', async () => {
+    const { task } = await setupTask();
+    const run = (await call('POST', `/api/tasks/${task.id}/run`)).body;
+    const list = (await call('GET', `/api/tasks/${task.id}/runs`)).body;
+    expect(list).toHaveLength(1);
+    expect(list[0].id).toBe(run.id);
+    const detail = (await call('GET', `/api/runs/${run.id}`)).body;
+    expect(detail.trace).not.toBeNull();
+    expect(detail.trace.steps.length).toBeGreaterThan(0);
+  });
+});

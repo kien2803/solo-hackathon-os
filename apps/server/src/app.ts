@@ -8,11 +8,13 @@ import { registerTaskRoutes } from './routes/tasks.js';
 import { registerAgentRoutes } from './routes/agents.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
 import { registerMiscRoutes } from './routes/misc.js';
+import { registerRuntimeRoutes } from './routes/runtime.js';
+import type { LlmConfig } from './config.js';
 
-export function buildApp(dataDir: string): FastifyInstance {
+export function buildApp(dataDir: string, llm: LlmConfig = { baseUrl: null, apiKey: null, model: null }): FastifyInstance {
   const app = Fastify({ logger: false });
   const db = openDatabase(dataDir);
-  const services = buildServices(db, dataDir);
+  const services = buildServices(db, dataDir, llm);
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof DomainError) {
@@ -33,6 +35,7 @@ export function buildApp(dataDir: string): FastifyInstance {
   registerTaskRoutes(app, services);
   registerAgentRoutes(app, services);
   registerArtifactRoutes(app, services);
+  registerRuntimeRoutes(app, services);
 
   app.addHook('onClose', async () => { db.close(); });
   return app;

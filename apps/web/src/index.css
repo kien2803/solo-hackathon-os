@@ -88,6 +88,8 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--a
 .badge.review, .badge.needs_approval { color: var(--purple); border-color: var(--purple); }
 .badge.completed { color: var(--green); border-color: var(--green); }
 .badge.failed, .badge.critical { color: var(--red); border-color: var(--red); }
+.badge.running { color: var(--accent); border-color: var(--accent); }
+.badge.timeout { color: var(--orange); border-color: var(--orange); }
 .badge.blocked { color: var(--orange); border-color: var(--orange); }
 .badge.cancelled { opacity: 0.5; }
 .badge.high { color: var(--orange); border-color: var(--orange); }

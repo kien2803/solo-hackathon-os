@@ -1,8 +1,15 @@
+import { useEffect, useState } from 'react';
 import { useApp } from '../store/useApp';
 import { api } from '../api/client';
+import type { ProviderInfo } from '@shos/shared';
 
 export default function AgentsPage() {
   const { agents, tasks, refreshProject } = useApp();
+  const [provider, setProvider] = useState<ProviderInfo | null>(null);
+
+  useEffect(() => {
+    api.providerInfo().then(setProvider).catch(() => {});
+  }, []);
   const taskTitle = (id: string | null) =>
     id ? tasks.find(t => t.id === id)?.title ?? id : null;
 
@@ -18,6 +25,13 @@ export default function AgentsPage() {
         The specialized team. Capabilities are the tool allowlist enforced by the
         execution engine — agents cannot self-grant more.
       </p>
+      {provider && (
+        <div className="card" style={{ marginBottom: 16 }}>
+          {provider.demo
+            ? <span className="badge demo">DEMO MODE — no real LLM (set SHOS_LLM_* env vars)</span>
+            : <span className="badge">LLM: {provider.model ?? provider.name}</span>}
+        </div>
+      )}
 
       <div className="grid cols-2">
         {agents.map(a => (

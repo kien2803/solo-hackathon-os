@@ -22,7 +22,7 @@ No milestone counts as done without runnable evidence.
 the lifecycle (blocked by unfinished deps), write/version artifacts, and
 complete work only through approval — all persisted, no LLM.
 
-## M2 — Agent Runtime
+## M2 — Agent Runtime ✅ done
 
 - `LLMProvider` interface + DemoProvider (labelled synthetic output) +
   OpenAI-compatible adapter behind env config.
@@ -32,7 +32,10 @@ complete work only through approval — all persisted, no LLM.
 - Per-agent capability enforcement on tool calls.
 
 **DoD:** one agent receives a task, calls one allowlisted tool, writes an
-artifact, leaves a full trace in `logs/agent-traces/`.
+artifact, leaves a full trace in `logs/agent-traces/`. **Met** — verified by
+`apps/server/src/runtime/engine.test.ts` and a live smoke run (2026-12-19):
+demo run → `workspace.list_files` → `artifact.write` → task auto-`review` +
+approval; capability denial aborts honestly.
 
 ## M3 — First Agent Team
 

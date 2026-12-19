@@ -114,3 +114,36 @@ export interface WorkspaceFile {
   size: number;
   updatedAt: string;
 }
+
+// ── Agent runs (M2) ────────────────────────────────────────────────────────
+
+export type RunStatus = 'running' | 'completed' | 'failed' | 'timeout';
+
+export interface AgentRun {
+  id: string;
+  projectId: string;
+  taskId: string;
+  agentId: string;
+  provider: string;
+  demo: boolean;
+  status: RunStatus;
+  iterations: number;
+  artifactsWritten: number;
+  summary: string;
+  error: string;
+  tracePath: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface TraceStep {
+  at: string;
+  kind: 'llm_call' | 'llm_response' | 'tool_call' | 'tool_result' | 'final' | 'error';
+  detail: Record<string, unknown>;
+}
+
+export interface ProviderInfo {
+  name: string;
+  demo: boolean;
+  model: string | null;
+}

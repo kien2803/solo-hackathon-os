@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useApp } from '../store/useApp';
 import { api, ApiError } from '../api/client';
 import { allowedTransitions, TASK_PRIORITIES } from '@shos/shared';
-import type { AgentTask, TaskStatus, ActivityEvent } from '@shos/shared';
+import type { AgentTask, TaskStatus, ActivityEvent, AgentRun } from '@shos/shared';
 
 // Combined create + detail modal. Detail mode shows the transition
 // buttons the status machine allows, plus task event history.
@@ -18,11 +18,16 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
   const [deps, setDeps] = useState<string[]>(task?.dependencies ?? []);
   const [criteria, setCriteria] = useState((task?.acceptanceCriteria ?? []).join('\n'));
   const [history, setHistory] = useState<ActivityEvent[]>([]);
+  const [runs, setRuns] = useState<AgentRun[]>([]);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [running, setRunning] = useState(false);
 
   useEffect(() => {
-    if (task) api.taskEvents(task.id).then(setHistory).catch(() => {});
+    if (task) {
+      api.taskEvents(task.id).then(setHistory).catch(() => {});
+      api.taskRuns(task.id).then(setRuns).catch(() => {});
+    }
   }, [task?.id]);
 
   const save = async () => {
@@ -53,7 +58,23 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
     }
   };
 
+  const runAgent = async () => {
+    setRunning(true); setErr('');
+    try {
+      await api.runTask(task!.id);
+      await refreshProject();
+      setRuns(await api.taskRuns(task!.id));
+      api.taskEvents(task!.id).then(setHistory).catch(() => {});
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : String(e));
+    } finally {
+      setRunning(false);
+    }
+  };
+
   const depOptions = tasks.filter(t => t.id !== task?.id && t.status !== 'cancelled');
+  const canRun = !isNew && task.assignedAgent !== 'human' && task.assignedAgent !== 'system'
+    && (task.status === 'pending' || task.status === 'in_progress');
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -71,6 +92,11 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
                 → {to}
               </button>
             ))}
+            {canRun && (
+              <button className="primary" disabled={running || busy} onClick={runAgent}>
+                {running ? 'Running…' : `▶ Run ${task.assignedAgent}`}
+              </button>
+            )}
           </div>
         )}
 
@@ -114,6 +140,27 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
           <textarea value={criteria} onChange={e => setCriteria(e.target.value)}
             placeholder="e.g. research-report.md exists in workspace/research/" />
         </div>
+
+        {!isNew && runs.length > 0 && (
+          <div className="field">
+            <label>Agent runs</label>
+            <div className="timeline" style={{ maxHeight: 200, overflowY: 'auto' }}>
+              {runs.map(r => (
+                <div className="tl-item" key={r.id}>
+                  <span className={`badge ${r.status === 'completed' ? 'completed' : 'failed'}`}>{r.status}</span>
+                  {' '}<span className="mono dim">{r.provider}{r.demo ? ' · DEMO' : ''}</span>
+                  {' '}— {r.artifactsWritten} artifact(s), {r.iterations} iteration(s)
+                  {r.summary && <div style={{ fontSize: 12, marginTop: 4 }}>{r.summary.slice(0, 300)}</div>}
+                  {r.error && <div className="error-banner" style={{ fontSize: 12, marginTop: 4 }}>{r.error}</div>}
+                  <div className="tl-meta">
+                    {new Date(r.startedAt).toLocaleString()}
+                    {r.tracePath && ' · trace saved'}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {!isNew && history.length > 0 && (
           <div className="field">

@@ -72,9 +72,34 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
     }
   };
 
+  const escalate = async (runId: string) => {
+    setBusy(true); setErr('');
+    try {
+      await api.escalateRun(runId);
+      await refreshProject();
+      onClose();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+
+  const evaluate = async () => {
+    setBusy(true); setErr('');
+    try {
+      await api.evaluateTask(task!.id);
+      await refreshProject();
+      onClose();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+
   const depOptions = tasks.filter(t => t.id !== task?.id && t.status !== 'cancelled');
   const canRun = !isNew && task.assignedAgent !== 'human' && task.assignedAgent !== 'system'
-    && (task.status === 'pending' || task.status === 'in_progress');
+    && (task.status === 'pending' || task.status === 'in_progress' || task.status === 'failed');
+  const canEvaluate = !isNew && (task.status === 'review' || task.status === 'completed');
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -96,6 +121,9 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
               <button className="primary" disabled={running || busy} onClick={runAgent}>
                 {running ? 'Running…' : `▶ Run ${task.assignedAgent}`}
               </button>
+            )}
+            {canEvaluate && (
+              <button disabled={busy} onClick={evaluate}>Evaluate</button>
             )}
           </div>
         )}
@@ -152,6 +180,12 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
                   {' '}— {r.artifactsWritten} artifact(s), {r.iterations} iteration(s)
                   {r.summary && <div style={{ fontSize: 12, marginTop: 4 }}>{r.summary.slice(0, 300)}</div>}
                   {r.error && <div className="error-banner" style={{ fontSize: 12, marginTop: 4 }}>{r.error}</div>}
+                  {(r.status === 'failed' || r.status === 'timeout') && (
+                    <button style={{ marginTop: 4, fontSize: 12 }} disabled={busy}
+                      onClick={() => escalate(r.id)}>
+                      Escalate to Debugger
+                    </button>
+                  )}
                   <div className="tl-meta">
                     {new Date(r.startedAt).toLocaleString()}
                     {r.tracePath && ' · trace saved'}

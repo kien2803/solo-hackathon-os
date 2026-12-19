@@ -50,7 +50,7 @@ const SEED_AGENTS: Omit<Agent, 'status' | 'currentTaskId' | 'createdAt'>[] = [
   {
     id: 'debugger', name: 'Debugger Agent', role: 'Debugging Engineer',
     description: 'Root-cause analysis: observe → reproduce → diagnose → hypothesize → verify → fix → retest.',
-    capabilities: ['workspace.read', 'logs.read', 'code.edit', 'test.run'],
+    capabilities: ['workspace.read', 'logs.read', 'code.edit', 'test.run', 'artifact.write'],
     model: null,
   },
   {

@@ -49,10 +49,16 @@ per-task run lock prevents concurrent runs; approval gate between phases is
 enforced by the existing dependency machine (dep must be `completed`, which
 requires approval). Covered by `engine.test.ts` scaffold + context tests.
 
-## M4 — Quality System
+## M4 — Quality System ✅ done
 
 - Debugger + Evaluator agents, failure detection, bounded retry loop,
   regression evidence in `testing/`.
+
+**Met** (2026-12-19): failed runs flip tasks to `failed` with run+trace
+evidence; `POST /api/runs/:id/escalate` routes a failure to the Debugger with
+the evidence embedded; `POST /api/tasks/:id/evaluate` routes reviewed work to
+the Evaluator; retry bounded at 3 (`RETRY_EXHAUSTED`). Covered by
+`runtime/quality.test.ts` + evaluate tests in `engine.test.ts`.
 
 ## M5 — Orchestrator
 

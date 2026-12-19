@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { DomainError } from '../domain/errors.js';
 import type { Services } from '../services.js';
 
 export function registerRuntimeRoutes(app: FastifyInstance, s: Services): void {
@@ -67,5 +68,58 @@ export function registerRuntimeRoutes(app: FastifyInstance, s: Services): void {
     const run = s.runs.get(id);
     const trace = s.runs.readTrace(id);
     return { ...run, trace: trace ? JSON.parse(trace) : null };
+  });
+
+  // M4: escalate a failed/timeout run to the Debugger with evidence attached.
+  app.post('/api/runs/:id/escalate', async (req, reply) => {
+    const run = s.runs.get((req.params as { id: string }).id);
+    if (run.status !== 'failed' && run.status !== 'timeout') {
+      throw new DomainError('NOT_FAILED', 'only failed or timeout runs can be escalated');
+    }
+    const task = s.tasks.get(run.taskId);
+    const dbg = s.tasks.create({
+      projectId: run.projectId,
+      title: `Debug: ${task.title}`,
+      description:
+        `Failure evidence from run ${run.id} on task ${task.id}.\n\n` +
+        `Run status: ${run.status}\nError: ${run.error || '(none recorded)'}\n` +
+        `Summary: ${run.summary || '(none)'}\n` +
+        `Trace: ${run.tracePath ?? '(none)'}\nIterations: ${run.iterations}\n\n` +
+        `Follow Observe → Reproduce → Diagnose → Hypothesize → Verify → Fix → Retest.`,
+      assignedAgent: 'debugger',
+      priority: 'high',
+      acceptanceCriteria: ['root cause identified and written to testing/'],
+    }, 'system');
+    s.events.append(run.projectId, 'task.escalated', 'system',
+      `Run ${run.id} escalated to Debugger Agent`,
+      { taskId: dbg.id, data: { runId: run.id, sourceTaskId: task.id } });
+    reply.code(201);
+    return dbg;
+  });
+
+  // M4: request an Evaluator pass on a reviewed/completed task.
+  app.post('/api/tasks/:id/evaluate', async (req, reply) => {
+    const task = s.tasks.get((req.params as { id: string }).id);
+    if (task.status !== 'review' && task.status !== 'completed') {
+      throw new DomainError('EVAL_STATE',
+        `evaluation requires a task in review or completed (now '${task.status}')`, 409);
+    }
+    const evalTask = s.tasks.create({
+      projectId: task.projectId,
+      title: `Evaluate: ${task.title}`,
+      description:
+        `Evaluate the deliverable of task ${task.id} against its acceptance criteria.\n\n` +
+        `Criteria:\n${task.acceptanceCriteria.map(c => `- ${c}`).join('\n') || '- (none declared)'}\n\n` +
+        `Base the verdict on artifacts, not on the builder's description.`,
+      assignedAgent: 'evaluator',
+      priority: 'medium',
+      dependencies: [task.id],
+      acceptanceCriteria: ['testing/ evaluation report exists with per-criterion verdicts'],
+    }, 'system');
+    s.events.append(task.projectId, 'evaluation.requested', 'system',
+      `Evaluation requested for "${task.title}"`,
+      { taskId: evalTask.id, data: { sourceTaskId: task.id } });
+    reply.code(201);
+    return evalTask;
   });
 }

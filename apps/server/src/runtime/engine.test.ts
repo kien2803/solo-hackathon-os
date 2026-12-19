@@ -87,8 +87,8 @@ describe('POST /api/tasks/:id/run', () => {
   });
 
   it('blocks a tool call the agent lacks capability for (capability gate)', async () => {
-    // Debugger has workspace.read but NOT artifact.write → write denied → demo aborts honestly
-    const { task } = await setupTask('debugger');
+    // Orchestrator has no workspace.read → even listing is denied → demo aborts honestly
+    const { task } = await setupTask('orchestrator');
     const res = await call('POST', `/api/tasks/${task.id}/run`);
     expect(res.status).toBe(202);
     expect(res.body.artifactsWritten).toBe(0);
@@ -159,5 +159,37 @@ describe('context builder feeds upstream artifacts to downstream agents', () => 
     const detail = (await call('GET', `/api/runs/${run.id}`)).body;
     const llmCall = detail.trace.steps.find((s: { kind: string }) => s.kind === 'llm_call');
     expect(llmCall.detail.relatedArtifacts).toBe(1);
+  });
+});
+
+describe('POST /api/tasks/:id/evaluate', () => {
+  it('creates an evaluator task gated on the source task, which produces a report', async () => {
+    const proj = (await call('POST', '/api/projects', { name: 'EvalP', goal: 'eval' })).body;
+    const task = (await call('POST', `/api/projects/${proj.id}/tasks`, {
+      title: 'do work', assignedAgent: 'research', acceptanceCriteria: ['report done'],
+    })).body;
+    await call('POST', `/api/tasks/${task.id}/run`); // → review
+    const appr = (await call('GET', `/api/projects/${proj.id}/approvals?status=pending`)).body[0];
+    await call('POST', `/api/approvals/${appr.id}/decide`, { decision: 'approved' }); // → completed
+
+    const evalRes = await call('POST', `/api/tasks/${task.id}/evaluate`);
+    expect(evalRes.status).toBe(201);
+    expect(evalRes.body.assignedAgent).toBe('evaluator');
+    expect(evalRes.body.dependencies).toEqual([task.id]);
+
+    const run = (await call('POST', `/api/tasks/${evalRes.body.id}/run`)).body;
+    expect(run.status).toBe('completed');
+    const arts = (await call('GET', `/api/projects/${proj.id}/artifacts`)).body;
+    expect(arts.some((a: { path: string }) => a.path.startsWith('testing/'))).toBe(true);
+  });
+
+  it('rejects evaluation of a task that has not reached review', async () => {
+    const proj = (await call('POST', '/api/projects', { name: 'EP2' })).body;
+    const task = (await call('POST', `/api/projects/${proj.id}/tasks`, {
+      title: 'pending', assignedAgent: 'research',
+    })).body;
+    const res = await call('POST', `/api/tasks/${task.id}/evaluate`);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('EVAL_STATE');
   });
 });

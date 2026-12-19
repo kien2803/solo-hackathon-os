@@ -2,21 +2,29 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-19 (end of M3)
+> Last updated: 2026-12-19 (end of M4)
 
 ## Where we are
 
-**Milestone 1 — Core Workspace: DONE ✅** (commit `6a64268`)
-**Milestone 2 — Agent Runtime: DONE ✅** (commit `2d741cf`)
-**Milestone 3 — First Agent Team: DONE ✅**
+**M1 — Core Workspace ✅** · **M2 — Agent Runtime ✅** · **M3 — First Agent Team ✅**
+**M4 — Quality System: DONE ✅**
 
-Verified working: 29 tests green (9 `shared` + 20 `server`), typecheck clean.
-The Research → Architect → Builder pipeline runs end-to-end through the demo
-provider: `POST /api/projects/:id/scaffold` creates the chained triple;
-each stage runs, produces its artefact, and only proceeds past the human
-approval gate. `runtime/context.ts` inlines dependency-task artifacts into
-the prompt so downstream agents see upstream deliverables; per-task run
-lock (`RUN_ACTIVE` 409) prevents concurrent runs on the same task.
+Verified working: 35 tests green (9 `shared` + 26 `server`), typecheck + build
+clean. M4 adds:
+
+- **Failure detection** — a failed/timeout run now flips the task to `failed`
+  (was silently left `in_progress`), with run record + trace as evidence.
+- **Bounded retry** — `failed` tasks can be re-run (→ pending → in_progress)
+  up to 3 failed runs, then `RETRY_EXHAUSTED` 409.
+- **Escalation** — `POST /api/runs/:id/escalate` creates a `debugger` task
+  carrying the run id, error, summary, trace path (UI: "Escalate to Debugger"
+  button on failed runs).
+- **Evaluation** — `POST /api/tasks/:id/evaluate` creates an `evaluator` task
+  dependent on the reviewed/completed task (UI: "Evaluate" button).
+- **Debugger capability fix** — migration v3 grants `artifact.write` so RCA /
+  fix reports can be written (seed updated too).
+- `buildApp`/`buildServices` accept an optional provider override — tests
+  drive failure paths through the real API with a throwing stub.
 
 ## What was built in M2
 
@@ -42,29 +50,30 @@ lock (`RUN_ACTIVE` 409) prevents concurrent runs on the same task.
   assignee), run history with summary + trace indicator, DEMO/MODEL badge on
   Agents page
 
-## What's next — M4: Quality System
+## What's next — M5: Orchestrator
 
 Ordered checklist (see `docs/milestones.md`):
 
-- [ ] Debugger Agent: failure capture — a failed run / failing task should be
-      routable to `debugger` with logs + context
-- [ ] Evaluator Agent: evaluation report against acceptance criteria
-      (`testing/evaluation-reports/`)
-- [ ] Failure detection + bounded retry: detect a failed/blocked run, record
-      evidence, optionally create a follow-up task for the right agent
-- [ ] Regression evidence in `testing/`
-- [ ] **DoD:** the system detects a failed task, stores evidence, and routes
-      work to the appropriate agent
+- [ ] Orchestrator agent: automatic decomposition — `POST /api/projects/:id/decompose { goal }` → creates the task graph (beyond the fixed scaffold)
+- [ ] Routing: orchestrator decides which agent gets each subtask
+- [ ] Dependency-graph execution helper: "run next ready task(s)" — walk the graph, respect deps + approvals
+- [ ] `needs_approval` surfacing for high-risk orchestrator actions
+- [ ] Progress reporting → `reports/progress-report.md`
+- [ ] **DoD:** a multi-step workflow runs end-to-end with trace, artifacts and human approvals
 
-Ideas: `POST /api/tasks/:id/retry` or a "spawn debugger task" action on a
-failed run; evaluator could be run as a verification step after review.
+Key design point: orchestrator currently has NO workspace/artifact
+capabilities — decomposition is a task-graph action, probably a service-level
+method (like scaffold) rather than an agent run. Decide: orchestrator as a
+real agent that *proposes* a task graph (parsed from its artifact/output),
+vs. deterministic decomposer. Likely hybrid: agent proposes → human approves
+→ tasks created.
 
 ## How to resume
 
 ```bash
 cd "solo-hackathon-os"
 npm install            # if needed
-npm test               # expect 29 green
+npm test               # expect 35 green
 npm run dev:server     # API → http://127.0.0.1:3210
 npm run dev:web        # UI  → http://localhost:5173
 ```

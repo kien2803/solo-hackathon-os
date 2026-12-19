@@ -26,7 +26,7 @@ export interface Services {
   runner: AgentRunner;
 }
 
-export function buildServices(db: DatabaseSync, dataDir: string, llm: LlmConfig): Services {
+export function buildServices(db: DatabaseSync, dataDir: string, llm: LlmConfig, provider?: LLMProvider): Services {
   const events = new EventLog(db);
   const workspace = new WorkspaceManager(dataDir);
   const agents = new AgentRegistry(db, events);
@@ -35,8 +35,8 @@ export function buildServices(db: DatabaseSync, dataDir: string, llm: LlmConfig)
   const artifacts = new ArtifactManager(db, events, workspace);
   const approvals = new ApprovalManager(db, events);
   const runs = new RunService(db, events, workspace);
-  const provider = resolveProvider(llm);
-  const runner = new AgentRunner({ agents, projects, tasks, artifacts, runs, workspace }, provider);
+  const resolvedProvider = provider ?? resolveProvider(llm);
+  const runner = new AgentRunner({ agents, projects, tasks, artifacts, runs, workspace }, resolvedProvider);
 
   // Cycle wiring: review→approval needs task writes; decide() drives tasks.
   tasks.approvals = approvals;
@@ -45,5 +45,5 @@ export function buildServices(db: DatabaseSync, dataDir: string, llm: LlmConfig)
 
   agents.seedIfEmpty();
 
-  return { db, events, agents, projects, tasks, artifacts, approvals, workspace, runs, provider, runner };
+  return { db, events, agents, projects, tasks, artifacts, approvals, workspace, runs, provider: resolvedProvider, runner };
 }

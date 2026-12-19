@@ -10,11 +10,16 @@ import { registerArtifactRoutes } from './routes/artifacts.js';
 import { registerMiscRoutes } from './routes/misc.js';
 import { registerRuntimeRoutes } from './routes/runtime.js';
 import type { LlmConfig } from './config.js';
+import type { LLMProvider } from './runtime/providers/types.js';
 
-export function buildApp(dataDir: string, llm: LlmConfig = { baseUrl: null, apiKey: null, model: null }): FastifyInstance {
+export function buildApp(
+  dataDir: string,
+  llm: LlmConfig = { baseUrl: null, apiKey: null, model: null },
+  provider?: LLMProvider,
+): FastifyInstance {
   const app = Fastify({ logger: false });
   const db = openDatabase(dataDir);
-  const services = buildServices(db, dataDir, llm);
+  const services = buildServices(db, dataDir, llm, provider);
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof DomainError) {

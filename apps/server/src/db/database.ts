@@ -135,6 +135,14 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX idx_runs_project ON agent_runs(project_id);
     `,
   },
+  {
+    version: 3,
+    // Debugger produces RCA/fix-report artifacts — it needs artifact.write.
+    sql: `
+      UPDATE agents SET capabilities = '["workspace.read","logs.read","code.edit","test.run","artifact.write"]'
+      WHERE id = 'debugger';
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

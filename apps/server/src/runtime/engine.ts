@@ -26,6 +26,7 @@ export interface RunnerDeps {
 // Every execution is bounded — no unbounded agent loops.
 const MAX_ITERATIONS = 10;
 const TIMEOUT_MS = 120_000;
+const MAX_FAILED_RUNS = 3; // bounded retry: after 3 failed/timeout runs, stop
 
 /**
  * AgentRunner — the single execution path for all agents.
@@ -62,7 +63,17 @@ export class AgentRunner {
     }
     const agent = s.agents.get(agentId); // 404 if unknown
 
-    if (task.status === 'pending') {
+    // Bounded retry: a failed task may be retried until the failure cap.
+    if (task.status === 'failed') {
+      const failedCount = s.runs.listForTask(taskId)
+        .filter(r => r.status === 'failed' || r.status === 'timeout').length;
+      if (failedCount >= MAX_FAILED_RUNS) {
+        throw new DomainError('RETRY_EXHAUSTED',
+          `task failed ${failedCount} times — escalate to the debugger instead`, 409);
+      }
+      s.tasks.transition(taskId, 'pending', actor, `retry ${failedCount + 1}/${MAX_FAILED_RUNS}`);
+    }
+    if (s.tasks.get(taskId).status === 'pending') {
       s.tasks.transition(taskId, 'in_progress', actor, 'agent run started');
     }
     if (s.tasks.get(taskId).status !== 'in_progress') {
@@ -165,9 +176,16 @@ export class AgentRunner {
       `${agent.name} ${status} "${task.title}" — ${artifactsWritten} artifact(s), ${iterations} iteration(s)${this.provider.isDemo ? ' [DEMO]' : ''}`,
       taskId, { runId: run.id, status, artifactsWritten, iterations });
 
-    // Deliverable produced → submit for human review (opens the approval gate).
-    if (status === 'completed' && artifactsWritten > 0 && s.tasks.get(taskId).status === 'in_progress') {
-      s.tasks.transition(taskId, 'review', 'system', `agent run ${run.id} produced ${artifactsWritten} artifact(s)`);
+    const finalTask = s.tasks.get(taskId).status;
+    if (status === 'completed' && artifactsWritten > 0 && finalTask === 'in_progress') {
+      // Deliverable produced → submit for human review (opens the approval gate).
+      s.tasks.transition(taskId, 'review', 'system',
+        `agent run ${run.id} produced ${artifactsWritten} artifact(s)`);
+    } else if ((status === 'failed' || status === 'timeout') && finalTask === 'in_progress') {
+      // Failure detection: surface it on the board instead of leaving the
+      // task looking like work-in-progress.
+      s.tasks.transition(taskId, 'failed', 'system',
+        `agent run ${run.id} ${status}: ${error || 'no artifact produced'}`);
     }
     return finished;
   }

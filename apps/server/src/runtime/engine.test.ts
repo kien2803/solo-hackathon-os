@@ -177,6 +177,10 @@ describe('POST /api/tasks/:id/evaluate', () => {
     expect(evalRes.body.assignedAgent).toBe('evaluator');
     expect(evalRes.body.dependencies).toEqual([task.id]);
 
+    // Idempotent — a second evaluate returns the same task.
+    const again = await call('POST', `/api/tasks/${task.id}/evaluate`);
+    expect(again.body.id).toBe(evalRes.body.id);
+
     const run = (await call('POST', `/api/tasks/${evalRes.body.id}/run`)).body;
     expect(run.status).toBe('completed');
     const arts = (await call('GET', `/api/projects/${proj.id}/artifacts`)).body;

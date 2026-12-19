@@ -108,6 +108,10 @@ export function registerRuntimeRoutes(app: FastifyInstance, s: Services): void {
       throw new DomainError('EVAL_STATE',
         `evaluation requires a task in review or completed (now '${task.status}')`, 409);
     }
+    // Idempotent: re-evaluating the same task returns the existing eval task.
+    const existing = s.tasks.list(task.projectId).find(t =>
+      t.assignedAgent === 'evaluator' && t.dependencies.includes(task.id));
+    if (existing) return existing;
     const evalTask = s.tasks.create({
       projectId: task.projectId,
       title: `Evaluate: ${task.title}`,

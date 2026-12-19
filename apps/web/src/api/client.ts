@@ -76,4 +76,6 @@ export const api = {
   taskRuns: (id: string) => get<AgentRun[]>(`/api/tasks/${id}/runs`),
   projectRuns: (projectId: string) => get<AgentRun[]>(`/api/projects/${projectId}/runs`),
   getRun: (id: string) => get<AgentRun & { trace: { steps: TraceStep[] } | null }>(`/api/runs/${id}`),
+  scaffoldPipeline: (projectId: string, goal?: string) =>
+    post<AgentTask[]>(`/api/projects/${projectId}/scaffold`, goal ? { goal } : {}),
 };

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useApp } from '../store/useApp';
+import { api } from '../api/client';
 import TaskModal from '../components/TaskModal';
 import type { AgentTask, TaskStatus } from '@shos/shared';
 
@@ -13,9 +14,22 @@ const COLUMNS: { status: TaskStatus; label: string }[] = [
 ];
 
 export default function TaskBoard() {
-  const { tasks, agents } = useApp();
+  const { tasks, agents, projects, currentProjectId, refreshProject } = useApp();
   const [open, setOpen] = useState<AgentTask | null | 'new'>(null);
   const [showDone, setShowDone] = useState(false);
+  const [scaffolding, setScaffolding] = useState(false);
+  const project = projects.find(p => p.id === currentProjectId) ?? null;
+
+  const scaffold = async () => {
+    if (!project) return;
+    setScaffolding(true);
+    try {
+      await api.scaffoldPipeline(project.id);
+      await refreshProject();
+    } finally {
+      setScaffolding(false);
+    }
+  };
 
   const visible = (t: AgentTask) =>
     showDone || !['completed', 'cancelled'].includes(t.status);
@@ -31,6 +45,9 @@ export default function TaskBoard() {
           <input type="checkbox" checked={showDone} onChange={e => setShowDone(e.target.checked)} />
           {' '}show done/cancelled
         </label>
+        <button onClick={scaffold} disabled={scaffolding || !project}>
+          {scaffolding ? 'Scaffolding…' : '⚑ Scaffold pipeline'}
+        </button>
         <button className="primary" onClick={() => setOpen('new')}>+ New Task</button>
       </div>
 

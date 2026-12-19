@@ -37,10 +37,17 @@ artifact, leaves a full trace in `logs/agent-traces/`. **Met** — verified by
 demo run → `workspace.list_files` → `artifact.write` → task auto-`review` +
 approval; capability denial aborts honestly.
 
-## M3 — First Agent Team
+## M3 — First Agent Team ✅ done
 
 - Research → Architect → Builder pipeline, in that order, each producing its
   mandated artifact set. Human approval gate between phases.
+
+**Met** (2026-12-19): `POST /api/projects/:id/scaffold` creates the chained
+task triple; `buildRunContext` inlines dependency-task artifacts (capped)
+into the run prompt so downstream agents actually see upstream deliverables;
+per-task run lock prevents concurrent runs; approval gate between phases is
+enforced by the existing dependency machine (dep must be `completed`, which
+requires approval). Covered by `engine.test.ts` scaffold + context tests.
 
 ## M4 — Quality System
 

@@ -9,7 +9,8 @@ import type { TaskService } from '../domain/tasks.js';
 import type { WorkspaceManager } from '../workspace/workspace.js';
 import { executeTool, toolDefinitionsFor } from './tools.js';
 import type { ToolResult } from './tools.js';
-import { outputPathFor, systemPromptFor } from './prompts.js';
+import { systemPromptFor } from './prompts.js';
+import { buildRunContext } from './context.js';
 import type { ChatMessage, LLMProvider } from './providers/types.js';
 
 // The runner only needs this slice — keeps engine independent of Services.
@@ -33,12 +34,26 @@ const TIMEOUT_MS = 120_000;
  * submits the task for review only when it actually produced output.
  */
 export class AgentRunner {
+  private active = new Set<string>(); // one run per task at a time
+
   constructor(
     private services: RunnerDeps,
     private provider: LLMProvider,
   ) {}
 
   async runTask(taskId: string, actor = 'human'): Promise<AgentRun> {
+    if (this.active.has(taskId)) {
+      throw new DomainError('RUN_ACTIVE', 'a run is already in progress for this task', 409);
+    }
+    this.active.add(taskId);
+    try {
+      return await this.execute(taskId, actor);
+    } finally {
+      this.active.delete(taskId);
+    }
+  }
+
+  private async execute(taskId: string, actor: string): Promise<AgentRun> {
     const s = this.services;
     const task = s.tasks.get(taskId);
     const agentId = task.assignedAgent;
@@ -77,27 +92,11 @@ export class AgentRunner {
     let iterations = 0;
 
     const tools = toolDefinitionsFor(agent);
+    const ctx = buildRunContext(s, task, agent);
+    ctx.availableTools = tools.map(t => t.name);
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPromptFor(agentId) },
-      {
-        role: 'user',
-        content: JSON.stringify({
-          context: {
-            project: {
-              name: s.projects.get(task.projectId).name,
-              goal: s.projects.get(task.projectId).goal,
-            },
-            task: {
-              title: task.title,
-              description: task.description,
-              acceptanceCriteria: task.acceptanceCriteria,
-            },
-            agent: { id: agent.id, name: agent.name, role: agent.role },
-            outputPath: outputPathFor(agentId),
-            availableTools: tools.map(t => t.name),
-          },
-        }),
-      },
+      { role: 'user', content: JSON.stringify({ context: ctx }) },
     ];
 
     const deadline = Date.now() + TIMEOUT_MS;
@@ -109,7 +108,10 @@ export class AgentRunner {
           break;
         }
         iterations++;
-        step('llm_call', { iteration: iterations, messageCount: messages.length });
+        step('llm_call', {
+          iteration: iterations, messageCount: messages.length,
+          relatedArtifacts: ctx.relatedArtifacts.length,
+        });
         const resp = await this.provider.generate({ messages, tools });
         step('llm_response', {
           iteration: iterations,

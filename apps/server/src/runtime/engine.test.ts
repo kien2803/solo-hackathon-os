@@ -118,3 +118,46 @@ describe('POST /api/tasks/:id/run', () => {
     expect(detail.trace.steps.length).toBeGreaterThan(0);
   });
 });
+
+describe('POST /api/projects/:id/scaffold', () => {
+  it('creates the research → architect → builder chain with dependencies', async () => {
+    const proj = (await call('POST', '/api/projects', { name: 'PipeP', goal: 'build a thing' })).body;
+    const res = await call('POST', `/api/projects/${proj.id}/scaffold`, {});
+    expect(res.status).toBe(201);
+    const [research, architect, builder] = res.body;
+    expect(research.assignedAgent).toBe('research');
+    expect(architect.assignedAgent).toBe('architect');
+    expect(builder.assignedAgent).toBe('builder');
+    expect(architect.dependencies).toEqual([research.id]);
+    expect(builder.dependencies).toEqual([architect.id]);
+
+    // Dependency gate: architect can't start while research is pending.
+    const blocked = await call('POST', `/api/tasks/${architect.id}/status`, { to: 'in_progress' });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.code).toBe('DEPENDENCIES_NOT_MET');
+  });
+});
+
+describe('context builder feeds upstream artifacts to downstream agents', () => {
+  it('includes dependency-task artifact content in the run context', async () => {
+    const proj = (await call('POST', '/api/projects', { name: 'CtxP', goal: 'ctx test' })).body;
+    const research = (await call('POST', `/api/projects/${proj.id}/tasks`, {
+      title: 'research', assignedAgent: 'research',
+    })).body;
+    await call('POST', `/api/tasks/${research.id}/run`);
+    // Approve the review so the chain can proceed.
+    const appr = (await call('GET', `/api/projects/${proj.id}/approvals?status=pending`)).body[0];
+    await call('POST', `/api/approvals/${appr.id}/decide`, { decision: 'approved' });
+
+    const arch = (await call('POST', `/api/projects/${proj.id}/tasks`, {
+      title: 'plan', assignedAgent: 'architect', dependencies: [research.id],
+    })).body;
+    const run = (await call('POST', `/api/tasks/${arch.id}/run`)).body;
+    expect(run.status).toBe('completed');
+
+    // The trace should record that the research artifact reached the context.
+    const detail = (await call('GET', `/api/runs/${run.id}`)).body;
+    const llmCall = detail.trace.steps.find((s: { kind: string }) => s.kind === 'llm_call');
+    expect(llmCall.detail.relatedArtifacts).toBe(1);
+  });
+});

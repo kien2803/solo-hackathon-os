@@ -1,0 +1,140 @@
+# Phase B — Architecture
+
+## System shape
+
+```
+┌─────────────────────────────────────────────────────────┐
+│ apps/web (React SPA) — Engineering Command Center        │
+│  Dashboard · Task Board · Agents · Workspace · Activity  │
+│  Approvals                                               │
+└──────────────────────┬──────────────────────────────────┘
+                       │ REST /api/* (JSON, Vite proxy)
+┌──────────────────────▼──────────────────────────────────┐
+│ apps/server (Fastify, TypeScript, port 3210)             │
+│  services.ts wires the domain:                           │
+│   AgentRegistry · ProjectService · TaskService           │
+│   ArtifactManager · ApprovalManager · EventLog           │
+│   WorkspaceManager (all file I/O, path boundary)         │
+│  ┌───────────────────────────────────────────────────┐  │
+│  │ Execution Engine (M2+)                             │  │
+│  │  Orchestrator → AgentRegistry → ContextBuilder    │  │
+│  │  → LLMProvider (adapter) → ToolRegistry/Executor  │  │
+│  │  → StateManager → EventLog → ArtifactManager      │  │
+│  │  → ApprovalManager                                │  │
+│  └───────────────────────────────────────────────────┘  │
+│  Persistence: node:sqlite (data/shos.db, migrations)     │
+│  Workspace FS: data/workspaces/<projectId>/...           │
+└─────────────────────────────────────────────────────────┘
+                ▲
+│ packages/shared — types + pure task status machine,      │
+│ imported by both server and web (no I/O)                 │
+└─────────────────────────────────────────────────────────┘
+```
+
+Milestones 1–2 deliver the shell: real persistence, real tasks, real artifacts,
+real approvals, and the engine skeleton with a Demo provider. Milestones 3–5
+fill in agents and orchestration.
+
+## Monorepo layout
+
+```
+solo-hackathon-os/
+├── apps/
+│   ├── server/   @shos/server — Fastify API + domain services + node:sqlite
+│   └── web/      @shos/web    — React SPA, talks only over /api
+├── packages/
+│   └── shared/   @shos/shared — domain types + pure status machine
+├── docs/
+├── data/
+│   ├── shos.db                 — SQLite (gitignored)
+│   └── workspaces/<projectId>/ — per-project shared workspace (gitignored)
+```
+
+## Domain model (`packages/shared/src/types.ts`)
+
+- **Project** — id, name, goal, description, status, timestamps.
+- **AgentTask** — master-prompt interface: `status` lifecycle
+  `pending → in_progress → review → completed` plus `blocked`, `failed`,
+  `needs_approval`, `cancelled`; `priority`, `dependencies`,
+  `acceptanceCriteria`, `artifacts`.
+- **Agent** — id, name, role, description, capabilities (tool allowlist for
+  the M2 executor), model, status, currentTaskId. Seeded registry:
+  `orchestrator`, `research`, `architect`, `builder`, `debugger`, `evaluator`.
+- **Artifact** — id, projectId, path (inside workspace), name, type,
+  ownerAgent, version, status, sourceTaskId, timestamps. Files live under
+  `data/workspaces/<projectId>/`; `artifact_versions` table keeps the
+  full history (version, note, created_by, created_at).
+- **ActivityEvent** — append-only audit: actor, type, message, data, taskId.
+  Every mutation emits one; `GET /api/tasks/:id/events` and
+  `GET /api/projects/:id/events` expose it.
+- **ApprovalRequest** — id, projectId, taskId, type (`task_review` …), title,
+  description, risk, payload, status `pending | approved | rejected |
+  changes_requested`, requestedBy/resolvedBy/resolution.
+
+## Task state machine (`packages/shared/src/status-machine.ts`)
+
+Legal transitions are enforced twice: pure `canTransition` in shared (UI can
+mirror it) and again in `TaskService.transition` (the authority).
+
+- `pending → in_progress` only when **all dependencies are `completed`** —
+  otherwise `DEPENDENCIES_NOT_MET` (409) listing what's unfinished.
+- `in_progress → review` submits work. **Every** review entry creates a
+  `task_review` ApprovalRequest — completion is never self-declared.
+- `review → completed` happens **only** inside `ApprovalManager.decide('approved')`.
+  `rejected` or `changes_requested` return the task to `in_progress`.
+- `in_progress → blocked | failed | needs_approval`; `failed | blocked →
+  pending` on retry; `cancelled → pending` allowed.
+- Agent `currentTaskId`/`status` bookkeeping happens on transitions.
+- Dependency cycles rejected on create/update (`DEPENDENCY_CYCLE`).
+
+## Workspace boundary (`apps/server/src/workspace/workspace.ts`)
+
+`WorkspaceManager` is the only file I/O path:
+
+1. Project ids must match `^[a-zA-Z0-9_-]+$`; every path resolves inside
+   `data/workspaces/<projectId>/` — `..` escapes → `PATH_ESCAPE` (403).
+2. `seedProject` creates the standard layout (`project/`, `research/`,
+   `architecture/adr/`, `implementation/reports/`, `testing/…`, `logs/…`,
+   `reports/`) plus seed docs (overview, goals, requirements, constraints).
+3. 512 KB per-file limit; writes create parent dirs.
+
+## Security boundaries
+
+- No shell execution in M1–M2. The M3+ Tool Executor will be an allowlist of
+  typed tools gated by each agent's `capabilities` — never `exec`.
+- API keys via env vars only; the web bundle never sees them.
+- `node:sqlite` loaded via `createRequire` in `db/database.ts` — single
+  access point, swappable, and invisible to Vite's builtin resolution.
+- Route-level JSON Schema validation on writes; prepared statements only;
+  `DomainError` carries `{ code, statusCode, details }` → clean HTTP errors.
+
+## REST API surface (M1)
+
+```
+GET/POST  /api/projects                      GET/PATCH  /api/projects/:id
+GET       /api/projects/:id/files            GET        /api/projects/:id/file?path=
+GET       /api/projects/:id/events           GET        /api/projects/:id/approvals
+GET/POST  /api/projects/:id/tasks            GET/PATCH  /api/tasks/:id
+POST      /api/tasks/:id/status              GET        /api/tasks/:id/events
+GET/PATCH /api/agents[/:id]
+GET/POST  /api/projects/:id/artifacts        GET        /api/artifacts/:id (+content)
+PUT       /api/artifacts/:id/content         PATCH      /api/artifacts/:id
+GET       /api/artifacts/:id/versions
+POST      /api/approvals/:id/decide          GET        /api/health
+```
+
+## Data flow
+
+UI → REST → route schema validation → domain service (state machine check,
+workspace write, version row, event append) → response. Cross-service cycles
+(tasks↔approvals↔artifacts) are broken by post-construction wiring in
+`services.ts`.
+
+## Assumptions made (non-essential choices)
+
+- **Single-user, local-first**: no auth; server binds to localhost.
+- **`node:sqlite`** over better-sqlite3: zero native builds on Windows.
+- **REST + polling**, no websockets in M1; SSE when live agent output matters.
+- **English UI**; Academy stays Vietnamese — different audiences.
+- **Mandatory review gate on every task** (not opt-in) — matches "the
+  Orchestrator must not mark a task complete on an agent's say-so."

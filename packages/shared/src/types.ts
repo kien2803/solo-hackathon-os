@@ -1,0 +1,116 @@
+// Domain model for Solo Hackathon OS — shared between server and web.
+// Keep in sync with docs/architecture.md §3.
+
+export type TaskStatus =
+  | 'pending'
+  | 'in_progress'
+  | 'review'
+  | 'completed'
+  | 'blocked'
+  | 'failed'
+  | 'needs_approval'
+  | 'cancelled';
+
+export type TaskPriority = 'low' | 'medium' | 'high' | 'critical';
+
+export const TASK_STATUSES: readonly TaskStatus[] = [
+  'pending', 'in_progress', 'review', 'completed',
+  'blocked', 'failed', 'needs_approval', 'cancelled',
+] as const;
+
+export const TASK_PRIORITIES: readonly TaskPriority[] = [
+  'low', 'medium', 'high', 'critical',
+] as const;
+
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  goal: string;
+  status: 'active' | 'paused' | 'archived';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentTask {
+  id: string;
+  projectId: string;
+  title: string;
+  description: string;
+  assignedAgent: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dependencies: string[];
+  acceptanceCriteria: string[];
+  artifacts: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AgentStatus = 'idle' | 'working' | 'paused' | 'error';
+
+export interface Agent {
+  id: string;
+  name: string;
+  role: string;
+  description: string;
+  capabilities: string[];
+  model: string | null;
+  status: AgentStatus;
+  currentTaskId: string | null;
+  createdAt: string;
+}
+
+export type ArtifactStatus = 'draft' | 'review' | 'approved' | 'archived';
+export type ArtifactType = 'markdown' | 'code' | 'json' | 'diagram' | 'report' | 'other';
+
+export interface Artifact {
+  id: string;
+  projectId: string;
+  name: string;
+  type: ArtifactType;
+  path: string;
+  ownerAgent: string;
+  version: number;
+  status: ArtifactStatus;
+  sourceTaskId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ActivityEvent {
+  id: string;
+  projectId: string;
+  taskId: string | null;
+  type: string;
+  actor: string;
+  message: string;
+  data: string;
+  createdAt: string;
+}
+
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'changes_requested';
+
+export interface ApprovalRequest {
+  id: string;
+  projectId: string;
+  taskId: string | null;
+  type: string;
+  title: string;
+  description: string;
+  risk: string;
+  payload: string;
+  status: ApprovalStatus;
+  requestedBy: string;
+  resolvedBy: string | null;
+  resolution: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export interface WorkspaceFile {
+  path: string;
+  kind: 'file' | 'dir';
+  size: number;
+  updatedAt: string;
+}

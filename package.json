@@ -1,0 +1,24 @@
+{
+  "name": "solo-hackathon-os",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev -w @shos/server",
+    "dev:web": "npm run dev -w @shos/web",
+    "build": "npm run build -w @shos/web",
+    "test": "npm test -w @shos/shared && npm test -w @shos/server",
+    "typecheck": "npm run typecheck -w @shos/shared && npm run typecheck -w @shos/server && npm run typecheck -w @shos/web"
+  },
+  "devDependencies": {
+    "typescript": "~5.6.3"
+  },
+  "allowScripts": {
+    "esbuild@0.21.5": true,
+    "esbuild@0.28.2": true
+  }
+}

@@ -1,0 +1,55 @@
+import type { FastifyInstance } from 'fastify';
+import type { Services } from '../services.js';
+
+export function registerProjectRoutes(app: FastifyInstance, s: Services): void {
+  app.get('/api/projects', async () => s.projects.list());
+
+  app.post('/api/projects', {
+    schema: {
+      body: {
+        type: 'object', required: ['name'],
+        properties: {
+          name: { type: 'string', minLength: 1 },
+          description: { type: 'string' },
+          goal: { type: 'string' },
+        },
+        additionalProperties: false,
+      },
+    },
+  }, async (req, reply) => {
+    reply.code(201);
+    return s.projects.create(req.body as { name: string; description?: string; goal?: string });
+  });
+
+  app.get('/api/projects/:id', async req =>
+    s.projects.get((req.params as { id: string }).id));
+
+  app.patch('/api/projects/:id', {
+    schema: {
+      body: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', minLength: 1 },
+          description: { type: 'string' },
+          goal: { type: 'string' },
+          status: { type: 'string', enum: ['active', 'paused', 'archived'] },
+        },
+        additionalProperties: false,
+      },
+    },
+  }, async req => s.projects.update(
+    (req.params as { id: string }).id,
+    req.body as Record<string, never>,
+  ));
+
+  // Workspace file browser
+  app.get('/api/projects/:id/files', async req =>
+    s.workspace.listFiles((req.params as { id: string }).id));
+
+  app.get('/api/projects/:id/file', async req => {
+    const { path } = req.query as { path?: string };
+    if (!path) return { error: 'path query param required', code: 'BAD_INPUT' };
+    const projectId = (req.params as { id: string }).id;
+    return { path, content: s.workspace.readFile(projectId, path) };
+  });
+}

@@ -1,0 +1,64 @@
+# Implementation Plan — Milestones
+
+No milestone counts as done without runnable evidence.
+
+## M1 — Core Workspace ✅ implemented
+
+- Monorepo: `apps/server` + `apps/web` + `packages/shared` (npm workspaces).
+- Domain model + enforced task state machine (`packages/shared` +
+  `TaskService`), dependency gating, cycle detection.
+- Seeded agent registry (orchestrator, research, architect, builder,
+  debugger, evaluator) with capability allowlists.
+- Projects/tasks CRUD over REST, node:sqlite persistence with migrations.
+- Shared workspace: `data/workspaces/<projectId>/` skeleton, artifact
+  registry + `artifact_versions` history, path-boundary enforcement.
+- Approval queue: every `review` opens a `task_review`; approve/reject/
+  changes-requested drives the task. Double-decide rejected.
+- Append-only event log → project + task activity feeds.
+- UI: Dashboard, Task Board (+ create/edit modals), Agent Team, Workspace
+  browser/editor, Approvals, Activity.
+
+**DoD (verified):** create project + tasks, assign agents, move tasks through
+the lifecycle (blocked by unfinished deps), write/version artifacts, and
+complete work only through approval — all persisted, no LLM.
+
+## M2 — Agent Runtime
+
+- `LLMProvider` interface + DemoProvider (labelled synthetic output) +
+  OpenAI-compatible adapter behind env config.
+- Prompt manager, context builder (project brief + relevant artifacts),
+  tool registry, bounded executor (max iterations/time), execution traces.
+- "Run agent on task" action producing real artifacts + trace events.
+- Per-agent capability enforcement on tool calls.
+
+**DoD:** one agent receives a task, calls one allowlisted tool, writes an
+artifact, leaves a full trace in `logs/agent-traces/`.
+
+## M3 — First Agent Team
+
+- Research → Architect → Builder pipeline, in that order, each producing its
+  mandated artifact set. Human approval gate between phases.
+
+## M4 — Quality System
+
+- Debugger + Evaluator agents, failure detection, bounded retry loop,
+  regression evidence in `testing/`.
+
+## M5 — Orchestrator
+
+- Automatic decomposition from a goal, routing, dependency-graph execution,
+  `needs_approval` surfacing, progress reporting.
+
+## M6 — Production Readiness
+
+- Security review, error-handling sweep, perf check, UI polish, full test
+  suite, docs sync.
+
+## Technical risks
+
+| Risk | Mitigation |
+|---|---|
+| `node:sqlite` API stability | single access point in `db/database.ts`; swap to better-sqlite3 if needed |
+| Vite can't resolve `node:sqlite` under vitest | loaded via `createRequire` (already handled) |
+| Windows path handling in workspace boundary | `path.resolve` + prefix check + `PATH_ESCAPE` tests |
+| Scope creep into M2+ during M1 | capability allowlist is data, executor deferred |

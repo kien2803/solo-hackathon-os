@@ -1,0 +1,72 @@
+import type {
+  Project, AgentTask, Agent, Artifact, ActivityEvent,
+  ApprovalRequest, WorkspaceFile, TaskStatus,
+} from '@shos/shared';
+
+export class ApiError extends Error {
+  constructor(public code: string, message: string, public status: number, public details?: unknown) {
+    super(message);
+  }
+}
+
+async function req<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(data.code ?? 'ERROR', data.error ?? `HTTP ${res.status}`, res.status, data.details);
+  }
+  return data as T;
+}
+
+const get = <T>(url: string) => req<T>('GET', url);
+const post = <T>(url: string, body?: unknown) => req<T>('POST', url, body);
+const patch = <T>(url: string, body: unknown) => req<T>('PATCH', url, body);
+const put = <T>(url: string, body: unknown) => req<T>('PUT', url, body);
+
+export const api = {
+  // projects
+  listProjects: () => get<Project[]>('/api/projects'),
+  getProject: (id: string) => get<Project>(`/api/projects/${id}`),
+  createProject: (input: { name: string; description?: string; goal?: string }) =>
+    post<Project>('/api/projects', input),
+  updateProject: (id: string, changes: Partial<Pick<Project, 'name' | 'description' | 'goal' | 'status'>>) =>
+    patch<Project>(`/api/projects/${id}`, changes),
+
+  // tasks
+  listTasks: (projectId: string) => get<AgentTask[]>(`/api/projects/${projectId}/tasks`),
+  createTask: (projectId: string, input: Partial<AgentTask> & { title: string }) =>
+    post<AgentTask>(`/api/projects/${projectId}/tasks`, input),
+  updateTask: (id: string, changes: Partial<AgentTask>) => patch<AgentTask>(`/api/tasks/${id}`, changes),
+  transitionTask: (id: string, to: TaskStatus, note?: string) =>
+    post<AgentTask>(`/api/tasks/${id}/status`, { to, note }),
+  taskEvents: (id: string) => get<ActivityEvent[]>(`/api/tasks/${id}/events`),
+
+  // agents
+  listAgents: () => get<Agent[]>('/api/agents'),
+  updateAgent: (id: string, changes: { status?: Agent['status']; model?: string | null }) =>
+    patch<Agent>(`/api/agents/${id}`, changes),
+
+  // artifacts
+  listArtifacts: (projectId: string) => get<Artifact[]>(`/api/projects/${projectId}/artifacts`),
+  getArtifact: (id: string) => get<Artifact & { content: string }>(`/api/artifacts/${id}`),
+  createArtifact: (projectId: string, input: { path: string; name?: string; content?: string; sourceTaskId?: string }) =>
+    post<Artifact>(`/api/projects/${projectId}/artifacts`, input),
+  saveArtifactContent: (id: string, content: string, note?: string) =>
+    put<Artifact>(`/api/artifacts/${id}/content`, { content, note }),
+
+  // workspace
+  listFiles: (projectId: string) => get<WorkspaceFile[]>(`/api/projects/${projectId}/files`),
+  readFile: (projectId: string, path: string) =>
+    get<{ path: string; content: string }>(`/api/projects/${projectId}/file?path=${encodeURIComponent(path)}`),
+
+  // events + approvals
+  listEvents: (projectId: string) => get<ActivityEvent[]>(`/api/projects/${projectId}/events`),
+  listApprovals: (projectId: string, status?: string) =>
+    get<ApprovalRequest[]>(`/api/projects/${projectId}/approvals${status ? `?status=${status}` : ''}`),
+  decideApproval: (id: string, decision: 'approved' | 'rejected' | 'changes_requested', resolution?: string) =>
+    post<ApprovalRequest>(`/api/approvals/${id}/decide`, { decision, resolution }),
+};

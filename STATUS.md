@@ -11,8 +11,17 @@
 **M6 — Orchestrator & Progress View ✅** · **M7 — Evidence & Readiness ✅** ·
 **M8 — Provider Preflight ✅** (rest of M8 pending)
 
-Verified working: 64 tests green (9 `shared` + 55 `server`), typecheck + build
+Verified working: 76 tests green (21 `shared` + 55 `server`), typecheck + build
 clean.
+
+**Structure pass (post-review):** `findReadyTask` + `deriveNextAction`
+extracted to `packages/shared/src/next-action.ts` — server `run-next` and
+the Overview card now share one eligibility rule / one selector (the
+Overview used to reimplement both). `routes/runtime.ts` split into
+`workflow.ts` (scaffold/kickoff/run-next/decompose/reports),
+`provider.ts` (info + check), `runs.ts` (run/inspect/escalate/evaluate);
+`misc.ts` dissolved → `routes/approvals.ts` + events into `projects.ts` +
+health inline in `app.ts`.
 
 **UX V1** (the `ux-v1` patch pack — frontend only, no API/schema/state-machine
 changes): Overview shows ONE context-aware primary action (approvals →
@@ -154,8 +163,10 @@ To use a real LLM: set `SHOS_LLM_BASE_URL` (e.g. `https://api.openai.com/v1`),
 | Evidence register | `apps/server/src/domain/evidence.ts` |
 | Readiness rubric + demo checklist | `apps/server/src/domain/readiness.ts` |
 | Workspace boundary (+ templates) | `apps/server/src/workspace/workspace.ts` |
-| Provider preflight | `apps/server/src/routes/runtime.ts` (`/provider/check`) |
-| Dreamer kickoff + run-next + decompose + progress-report | `apps/server/src/routes/runtime.ts` |
+| Shared ready-task rule + next-action selector | `packages/shared/src/next-action.ts` |
+| Provider info + preflight | `apps/server/src/routes/provider.ts` |
+| Workflow routes (scaffold/kickoff/run-next/decompose/reports) | `apps/server/src/routes/workflow.ts` |
+| Run routes (run/inspect/escalate/evaluate) | `apps/server/src/routes/runs.ts` |
 | API routes | `apps/server/src/routes/*.ts` |
 | UI store/API client | `apps/web/src/store/useApp.ts`, `src/api/client.ts` |
 | Design docs | `docs/DREAMER_UPGRADE_PLAN.md`, `docs/architecture.md`, `docs/milestones.md`, `docs/decisions.md` |

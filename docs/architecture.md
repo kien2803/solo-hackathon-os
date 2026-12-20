@@ -128,17 +128,29 @@ PUT       /api/artifacts/:id/content         PATCH      /api/artifacts/:id
 GET       /api/artifacts/:id/versions
 POST      /api/approvals/:id/decide          GET        /api/health
 
-# Runtime (M2–M8)
+# Provider — routes/provider.ts (M8a)
 GET       /api/runtime/provider              POST       /api/runtime/provider/check
-POST      /api/tasks/:id/run
-GET       /api/tasks/:id/runs                GET        /api/projects/:id/runs
-GET       /api/runs/:id                      POST       /api/runs/:id/escalate
-POST      /api/tasks/:id/evaluate            POST       /api/projects/:id/scaffold
-POST      /api/projects/:id/dreamer-kickoff  POST       /api/projects/:id/run-next
-POST      /api/projects/:id/decompose        POST       /api/projects/:id/progress-report
+
+# Workflow — routes/workflow.ts (M3, M5–M7)
+POST      /api/projects/:id/scaffold         POST       /api/projects/:id/dreamer-kickoff
+POST      /api/projects/:id/run-next         POST       /api/projects/:id/decompose
+POST      /api/projects/:id/progress-report  POST       /api/projects/:id/readiness-report
+
+# Runs — routes/runs.ts (M2, M4)
+POST      /api/tasks/:id/run                 GET        /api/tasks/:id/runs
+GET       /api/projects/:id/runs             GET        /api/runs/:id
+POST      /api/runs/:id/escalate             POST       /api/tasks/:id/evaluate
+
+# Evidence — routes/evidence.ts (M7)
 GET/POST  /api/projects/:id/evidence         PATCH      /api/evidence/:id
-POST      /api/projects/:id/readiness-report
 ```
+
+`run-next` and the UI's Overview next-step card share ONE eligibility rule —
+`findReadyTask` in `packages/shared/src/next-action.ts` (pending +
+agent-assigned + all deps completed). The Overview's whole next-action
+selector (`deriveNextAction`: decisions → failures → start → run →
+in-progress → readiness → up-to-date) lives there too, so client and
+server can never disagree about what is runnable.
 
 `dreamer-kickoff { goal? }` creates the five-stage Dreamer chain
 (Product Strategist → Innovation Researcher → Solution Architect →

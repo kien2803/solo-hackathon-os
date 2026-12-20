@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../store/useApp';
 import { api } from '../api/client';
-import type { ProviderInfo, TaskStatus } from '@shos/shared';
+import type { NextActionKind, ProviderInfo, TaskStatus } from '@shos/shared';
+import { deriveNextAction } from '@shos/shared';
 
 const STATUS_ORDER: TaskStatus[] = [
   'in_progress', 'review', 'needs_approval', 'blocked', 'failed', 'pending', 'completed', 'cancelled',
@@ -16,12 +17,48 @@ const DREAMER_STAGES = [
   { key: 'jury-review', label: 'Challenge the proposal', agent: 'Jury Reviewer' },
 ];
 
-type PrimaryAction =
-  | { kind: 'start'; title: string; description: string; button: string }
-  | { kind: 'run'; title: string; description: string; button: string }
-  | { kind: 'readiness'; title: string; description: string; button: string }
-  | { kind: 'link'; title: string; description: string; button: string; to: string }
-  | { kind: 'idle'; title: string; description: string; button: string; to: string };
+// UI copy per next-action kind — the decision order itself lives in
+// packages/shared/src/next-action.ts (shared with the server's run-next).
+const ACTION_COPY: Record<NextActionKind, {
+  title: string; description: string; button: string;
+  mode: 'call' | 'link'; to?: string;
+}> = {
+  review_decisions: {
+    title: 'A decision is waiting for you',
+    description: 'item(s) need your review before the team can continue.',
+    button: 'Review decisions', mode: 'link', to: '/approvals',
+  },
+  inspect_failures: {
+    title: 'A task needs attention',
+    description: 'task(s) failed. Open the task board to inspect the error or ask the Debugger to investigate.',
+    button: 'Open failed tasks', mode: 'link', to: '/tasks',
+  },
+  start_workflow: {
+    title: 'Start with a guided workflow',
+    description: 'The AI team will prepare a problem brief, compare solution ideas, design the system, plan the MVP and challenge the proposal. You approve each stage.',
+    button: 'Start Dreamer workflow', mode: 'call',
+  },
+  run_next: {
+    title: 'The team is ready for its next task',
+    description: 'Run one eligible agent task. When it finishes, review its deliverable in My Decisions before the next stage starts.',
+    button: 'Run next task', mode: 'call',
+  },
+  work_in_progress: {
+    title: 'Work is in progress',
+    description: 'Check the task board to see the active task, its owner and the latest execution result.',
+    button: 'View task board', mode: 'link', to: '/tasks',
+  },
+  check_readiness: {
+    title: 'The planned work is complete',
+    description: 'Generate a submission readiness report to find missing deliverables, open decisions and unverified demo claims.',
+    button: 'Check submission readiness', mode: 'call',
+  },
+  up_to_date: {
+    title: 'You are up to date',
+    description: 'Review your project files, evidence and recent activity, or add a new task when the scope changes.',
+    button: 'Open task board', mode: 'link', to: '/tasks',
+  },
+};
 
 export default function Dashboard() {
   const {
@@ -52,60 +89,17 @@ export default function Dashboard() {
     };
   }, [tasks, approvals, agents]);
 
-  const primaryAction = useMemo<PrimaryAction>(() => {
-    if (stats.pendingApprovals > 0) {
-      return {
-        kind: 'link', title: 'A decision is waiting for you',
-        description: `${stats.pendingApprovals} item(s) need your review before the team can continue.`,
-        button: 'Review decisions', to: '/approvals',
-      };
-    }
-    if (stats.failed > 0) {
-      return {
-        kind: 'link', title: 'A task needs attention',
-        description: `${stats.failed} task(s) failed. Open the task board to inspect the error or ask the Debugger to investigate.`,
-        button: 'Open failed tasks', to: '/tasks',
-      };
-    }
-    if (tasks.length === 0) {
-      return {
-        kind: 'start', title: 'Start with a guided workflow',
-        description: 'The AI team will prepare a problem brief, compare solution ideas, design the system, plan the MVP and challenge the proposal. You approve each stage.',
-        button: 'Start Dreamer workflow',
-      };
-    }
-    const byId = new Map(tasks.map(task => [task.id, task]));
-    const ready = tasks.some(task =>
-      task.status === 'pending' && task.assignedAgent !== 'human' && task.assignedAgent !== 'system' &&
-      task.dependencies.every(id => byId.get(id)?.status === 'completed'));
-    if (ready) {
-      return {
-        kind: 'run', title: 'The team is ready for its next task',
-        description: 'Run one eligible agent task. When it finishes, review its deliverable in My Decisions before the next stage starts.',
-        button: 'Run next task',
-      };
-    }
-    if (tasks.some(task => task.status === 'in_progress')) {
-      return {
-        kind: 'idle', title: 'Work is in progress',
-        description: 'Check the task board to see the active task, its owner and the latest execution result.',
-        button: 'View task board', to: '/tasks',
-      };
-    }
-    const readinessExists = artifacts.some(a => a.path === 'submission/readiness-report.md');
-    if (tasks.length > 0 && tasks.every(task => ['completed', 'cancelled'].includes(task.status)) && !readinessExists) {
-      return {
-        kind: 'readiness', title: 'The planned work is complete',
-        description: 'Generate a submission readiness report to find missing deliverables, open decisions and unverified demo claims.',
-        button: 'Check submission readiness',
-      };
-    }
-    return {
-      kind: 'idle', title: 'You are up to date',
-      description: 'Review your project files, evidence and recent activity, or add a new task when the scope changes.',
-      button: 'Open task board', to: '/tasks',
-    };
-  }, [tasks, stats, artifacts]);
+  const nextAction = useMemo(
+    () => deriveNextAction({ tasks, approvals, artifacts }),
+    [tasks, approvals, artifacts],
+  );
+  const copy = ACTION_COPY[nextAction.kind];
+  const description =
+    nextAction.kind === 'review_decisions'
+      ? `${nextAction.pendingApprovals} ${copy.description}`
+      : nextAction.kind === 'inspect_failures'
+        ? `${nextAction.failedTasks} ${copy.description}`
+        : copy.description;
 
   const workflow = DREAMER_STAGES.map(stage => {
     const task = tasks.find(t => t.description.includes(`[dreamer:${stage.key}]`));
@@ -114,17 +108,17 @@ export default function Dashboard() {
   const hasDreamerWorkflow = workflow.some(stage => stage.status !== 'not_started');
 
   const runPrimaryAction = async () => {
-    if (!project || !['start', 'run', 'readiness'].includes(primaryAction.kind)) return;
+    if (!project || copy.mode !== 'call') return;
     setBusy(true);
     setMessage('');
     try {
-      if (primaryAction.kind === 'start') {
+      if (nextAction.kind === 'start_workflow') {
         const result = await api.dreamerKickoff(project.id);
         setMessage(result.created ? 'Guided workflow created. Review the five stages on the task board.' : 'The guided workflow already exists.');
-      } else if (primaryAction.kind === 'run') {
+      } else if (nextAction.kind === 'run_next') {
         const result = await api.runNextTask(project.id);
         setMessage(`Task finished with status: ${result.status}. Review its deliverable before continuing.`);
-      } else if (primaryAction.kind === 'readiness') {
+      } else if (nextAction.kind === 'check_readiness') {
         const result = await api.generateReadinessReport(project.id);
         setMessage(`Readiness check: ${result.verdict.replace('_', ' ')}. Open Files to read the report and checklist.`);
       }
@@ -155,17 +149,17 @@ export default function Dashboard() {
         </div>
       )}
 
-      <section className={`next-action-card ${primaryAction.kind === 'link' ? 'attention' : ''}`}>
+      <section className={`next-action-card ${copy.mode === 'link' ? 'attention' : ''}`}>
         <div className="next-action-copy">
           <div className="eyebrow">YOUR NEXT STEP</div>
-          <h2>{primaryAction.title}</h2>
-          <p>{primaryAction.description}</p>
+          <h2>{copy.title}</h2>
+          <p>{description}</p>
         </div>
-        {primaryAction.kind === 'link' || primaryAction.kind === 'idle' ? (
-          <Link className="button-link primary" to={primaryAction.to}>{primaryAction.button}</Link>
+        {copy.mode === 'link' && copy.to ? (
+          <Link className="button-link primary" to={copy.to}>{copy.button}</Link>
         ) : (
           <button className="primary action-button" onClick={runPrimaryAction} disabled={busy}>
-            {busy ? 'Working…' : primaryAction.button}
+            {busy ? 'Working…' : copy.button}
           </button>
         )}
       </section>

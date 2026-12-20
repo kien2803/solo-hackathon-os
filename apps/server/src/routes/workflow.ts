@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { AgentTask } from '@shos/shared';
+import { findReadyTask } from '@shos/shared';
 import { DomainError } from '../domain/errors.js';
 import type { Services } from '../services.js';
 import { buildDecomposeMessages, parsePlanProposal } from '../runtime/plan.js';
@@ -70,7 +71,7 @@ const DREAMER_STAGES: {
   },
 ];
 
-export function registerRuntimeRoutes(app: FastifyInstance, s: Services): void {
+export function registerWorkflowRoutes(app: FastifyInstance, s: Services): void {
   // M3: scaffold the Research → Architect → Builder task chain for a goal.
   app.post('/api/projects/:id/scaffold', {
     schema: {
@@ -164,12 +165,9 @@ export function registerRuntimeRoutes(app: FastifyInstance, s: Services): void {
   app.post('/api/projects/:id/run-next', async (req, reply) => {
     const projectId = (req.params as { id: string }).id;
     s.projects.get(projectId); // 404 if missing
-    const tasks = s.tasks.list(projectId);
-    const byId = new Map(tasks.map(t => [t.id, t]));
-    const ready = tasks.find(t =>
-      t.status === 'pending' &&
-      t.assignedAgent !== 'human' && t.assignedAgent !== 'system' &&
-      t.dependencies.every(d => byId.get(d)?.status === 'completed'));
+    // findReadyTask is the shared eligibility rule — the UI computes the
+    // same predicate to decide whether to offer "Run next task".
+    const ready = findReadyTask(s.tasks.list(projectId));
     if (!ready) {
       throw new DomainError(
         'NO_READY_TASK',
@@ -266,149 +264,5 @@ export function registerRuntimeRoutes(app: FastifyInstance, s: Services): void {
       { data: { verdict: result.verdict, checks: result.checks.map(c => `${c.id}:${c.status}`) } });
     reply.code(201);
     return { verdict: result.verdict, checks: result.checks, report, checklist };
-  });
-
-  app.get('/api/runtime/provider', async () => ({
-    name: s.provider.name,
-    demo: s.provider.isDemo,
-    model: s.provider.model,
-  }));
-
-  // M8a: perform a small, fixed provider request without exposing credentials
-  // or raw upstream error bodies to the browser. Demo mode is reported as
-  // skipped: it must never be mistaken for a successful real-provider check.
-  let providerCheckActive = false;
-  app.post('/api/runtime/provider/check', async (_req, reply) => {
-    if (providerCheckActive) {
-      throw new DomainError(
-        'PROVIDER_CHECK_ACTIVE',
-        'a provider connection check is already in progress',
-        409,
-      );
-    }
-
-    if (s.provider.isDemo) {
-      return {
-        ok: false,
-        demo: true,
-        provider: s.provider.name,
-        model: s.provider.model,
-        latencyMs: null,
-        message: 'Demo Mode is active. Configure SHOS_LLM_BASE_URL, SHOS_LLM_API_KEY, and SHOS_LLM_MODEL, then restart the server to test a real provider.',
-      };
-    }
-
-    providerCheckActive = true;
-    const startedAt = Date.now();
-    try {
-      const result = await s.provider.generate({
-        messages: [{ role: 'user', content: 'Reply with exactly: SHOS_PROVIDER_OK' }],
-        temperature: 0,
-      });
-      const latencyMs = Date.now() - startedAt;
-      const ok = result.content.trim().length > 0;
-      return {
-        ok,
-        demo: false,
-        provider: s.provider.name,
-        model: s.provider.model,
-        latencyMs,
-        message: ok
-          ? 'Provider connection successful.'
-          : 'The provider responded but returned an empty text response.',
-      };
-    } catch {
-      // Do not forward provider error bodies: they can contain request or
-      // account details that should remain server-side.
-      return reply.send({
-        ok: false,
-        demo: false,
-        provider: s.provider.name,
-        model: s.provider.model,
-        latencyMs: Date.now() - startedAt,
-        message: 'Provider connection failed. Check the base URL, API key, model name, network access, and provider availability. Detailed upstream errors are not shown here.',
-      });
-    } finally {
-      providerCheckActive = false;
-    }
-  });
-
-  app.post('/api/tasks/:id/run', async (req, reply) => {
-    reply.code(202);
-    return s.runner.runTask((req.params as { id: string }).id);
-  });
-
-  app.get('/api/tasks/:id/runs', async req =>
-    s.runs.listForTask((req.params as { id: string }).id));
-
-  app.get('/api/projects/:id/runs', async req =>
-    s.runs.listForProject((req.params as { id: string }).id));
-
-  app.get('/api/runs/:id', async req => {
-    const id = (req.params as { id: string }).id;
-    const run = s.runs.get(id);
-    const trace = s.runs.readTrace(id);
-    return { ...run, trace: trace ? JSON.parse(trace) : null };
-  });
-
-  // M4: escalate a failed/timeout run to the Debugger with evidence attached.
-  app.post('/api/runs/:id/escalate', async (req, reply) => {
-    const run = s.runs.get((req.params as { id: string }).id);
-    if (run.status !== 'failed' && run.status !== 'timeout') {
-      throw new DomainError('NOT_FAILED', 'only failed or timeout runs can be escalated');
-    }
-    const task = s.tasks.get(run.taskId);
-    // Idempotent: re-escalating the same run returns the existing debug task.
-    const existing = s.tasks.list(run.projectId).find(t =>
-      t.assignedAgent === 'debugger' && t.description.includes(run.id));
-    if (existing) return existing;
-    const dbg = s.tasks.create({
-      projectId: run.projectId,
-      title: `Debug: ${task.title}`,
-      description:
-        `Failure evidence from run ${run.id} on task ${task.id}.\n\n` +
-        `Run status: ${run.status}\nError: ${run.error || '(none recorded)'}\n` +
-        `Summary: ${run.summary || '(none)'}\n` +
-        `Trace: ${run.tracePath ?? '(none)'}\nIterations: ${run.iterations}\n\n` +
-        `Follow Observe → Reproduce → Diagnose → Hypothesize → Verify → Fix → Retest.`,
-      assignedAgent: 'debugger',
-      priority: 'high',
-      acceptanceCriteria: ['root cause identified and written to testing/'],
-    }, 'system');
-    s.events.append(run.projectId, 'task.escalated', 'system',
-      `Run ${run.id} escalated to Debugger Agent`,
-      { taskId: dbg.id, data: { runId: run.id, sourceTaskId: task.id } });
-    reply.code(201);
-    return dbg;
-  });
-
-  // M4: request an Evaluator pass on a reviewed/completed task.
-  app.post('/api/tasks/:id/evaluate', async (req, reply) => {
-    const task = s.tasks.get((req.params as { id: string }).id);
-    if (task.status !== 'review' && task.status !== 'completed') {
-      throw new DomainError('EVAL_STATE',
-        `evaluation requires a task in review or completed (now '${task.status}')`, 409);
-    }
-    // Idempotent: re-evaluating the same task returns the existing eval task.
-    const existing = s.tasks.list(task.projectId).find(t =>
-      t.assignedAgent === 'evaluator' && t.dependencies.includes(task.id));
-    if (existing) return existing;
-    const evalTask = s.tasks.create({
-      projectId: task.projectId,
-      title: `Evaluate: ${task.title}`,
-      description:
-        `Evaluate the deliverable of task ${task.id} against its acceptance criteria.\n\n` +
-        `Criteria:\n${task.acceptanceCriteria.map(c => `- ${c}`).join('\n') || '- (none declared)'}\n\n` +
-        `Base the verdict on artifacts, not on the builder's description.`,
-      assignedAgent: 'evaluator',
-      priority: 'medium',
-      dependencies: [task.id],
-      acceptanceCriteria: ['testing/ evaluation report exists with per-criterion verdicts'],
-    }, 'system');
-    s.events.append(task.projectId, 'evaluation.requested', 'system',
-      `Evaluation requested for "${task.title}"`,
-      { taskId: evalTask.id, data: { sourceTaskId: task.id } });
-    reply.code(201);
-    return evalTask;
   });
 }

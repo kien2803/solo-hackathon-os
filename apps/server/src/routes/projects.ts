@@ -42,6 +42,11 @@ export function registerProjectRoutes(app: FastifyInstance, s: Services): void {
     req.body as Record<string, never>,
   ));
 
+  app.get('/api/projects/:id/events', async req => {
+    const limit = Number((req.query as { limit?: string }).limit ?? 100);
+    return s.events.listForProject((req.params as { id: string }).id, limit);
+  });
+
   // Workspace file browser
   app.get('/api/projects/:id/files', async req =>
     s.workspace.listFiles((req.params as { id: string }).id));

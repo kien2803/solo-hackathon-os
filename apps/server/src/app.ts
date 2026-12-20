@@ -7,9 +7,11 @@ import { registerProjectRoutes } from './routes/projects.js';
 import { registerTaskRoutes } from './routes/tasks.js';
 import { registerAgentRoutes } from './routes/agents.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
-import { registerMiscRoutes } from './routes/misc.js';
+import { registerApprovalRoutes } from './routes/approvals.js';
 import { registerEvidenceRoutes } from './routes/evidence.js';
-import { registerRuntimeRoutes } from './routes/runtime.js';
+import { registerWorkflowRoutes } from './routes/workflow.js';
+import { registerProviderRoutes } from './routes/provider.js';
+import { registerRunRoutes } from './routes/runs.js';
 import type { LlmConfig } from './config.js';
 import type { LLMProvider } from './runtime/providers/types.js';
 
@@ -36,13 +38,17 @@ export function buildApp(
     return reply.code(500).send({ error: 'Internal server error', code: 'INTERNAL' });
   });
 
-  registerMiscRoutes(app, services);
+  app.get('/api/health', async () => ({ ok: true, service: 'solo-hackathon-os' }));
+
   registerProjectRoutes(app, services);
   registerTaskRoutes(app, services);
   registerAgentRoutes(app, services);
   registerArtifactRoutes(app, services);
+  registerApprovalRoutes(app, services);
   registerEvidenceRoutes(app, services);
-  registerRuntimeRoutes(app, services);
+  registerWorkflowRoutes(app, services);
+  registerProviderRoutes(app, services);
+  registerRunRoutes(app, services);
 
   app.addHook('onClose', async () => { db.close(); });
   return app;

@@ -6,7 +6,7 @@ agents (Product Strategist, Innovation Researcher, Solution Architect, MVP
 Builder, Critic / Jury Reviewer, Debugger) produce **verifiable artifacts** in
 a shared workspace under human control.
 
-## Status: Milestone 5 — Dreamer Workflow Foundation ✅
+## Status: Milestone 7 — Evidence & Submission Readiness ✅
 
 Working today:
 
@@ -50,6 +50,127 @@ Working today:
   Workspace browser, Evidence, Approvals, Activity
 
 Not yet: production hardening (M8).
+
+## How it works
+
+### System layers
+
+```mermaid
+flowchart TB
+    UI["React SPA :5173<br/>Dashboard · Task Board · Evidence · Approvals"]
+    API["Fastify REST :3210"]
+    UI -->|HTTP + JSON| API
+    subgraph Server["apps/server"]
+        R["routes/<br/>request schema validation"]
+        D["domain/<br/>tasks · approvals · artifacts · evidence<br/>readiness · progress · runs · events"]
+        RT["runtime/<br/>engine loop · tool registry · prompts · context"]
+        WS["workspace/<br/>path-escape + symlink boundary"]
+        DB[("node:sqlite<br/>migrations v1–v5")]
+        FS[/"data/workspaces/&lt;projectId&gt;/<br/>real files"/]
+        LLM["LLMProvider<br/>DemoProvider (labelled) or OpenAI-compatible"]
+        R --> D
+        RT --> WS
+        D --> RT
+        D --> WS
+        D --> DB
+        WS --> FS
+        RT --> LLM
+    end
+    API --> R
+```
+
+Agents never touch the filesystem or the DB directly — every effect goes
+through a typed tool call that `agent.capabilities` must allow.
+
+### The approval gate — nothing marks itself done
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending
+    pending --> in_progress: deps completed + agent run starts
+    in_progress --> review: run produced ≥1 artifact
+    in_progress --> failed: error / timeout (max 3 retries)
+    in_progress --> blocked
+    review --> completed: Approval "approved"
+    review --> in_progress: rejected / changes_requested
+    failed --> pending: retry
+    blocked --> pending
+    note right of review
+      review → completed is REJECTED
+      unless it comes through
+      ApprovalManager.decide() —
+      there is no other path.
+    end note
+```
+
+### The Dreamer workflow — one click, five gated stages
+
+```mermaid
+flowchart LR
+    subgraph kickoff["Start Dreamer workflow"]
+        A["Stage A<br/>Problem brief<br/><i>research/problem-brief.md</i>"]
+        B["Stage B<br/>Solution concept<br/><i>innovation/solution-concept.md</i>"]
+        C["Stage C<br/>Architecture<br/><i>architecture/solution-architecture.md</i>"]
+        D["Stage D<br/>MVP plan<br/><i>implementation/mvp-build-plan.md</i>"]
+        E["Stage E<br/>Jury review<br/><i>testing/jury-review.md</i>"]
+        A --> B --> C --> D --> E
+    end
+```
+
+Every stage depends on **all** its ancestors, so each downstream agent's
+run context inlines every upstream deliverable — the Critic reviews all
+four. Between stages sits the approval gate: `run-next` returns
+`NO_READY_TASK` until the current `review` is decided.
+
+### Orchestrator-proposed plans — the agent plans, you decide
+
+```mermaid
+flowchart TD
+    X["POST /decompose {goal}"] --> L["Orchestrator proposes<br/>JSON task graph"]
+    L --> V{"runtime/plan.ts<br/>validates"}
+    V -->|"unknown agent · forward dep ·<br/>no criteria · >10 tasks"| BAD["BAD_PLAN 400<br/>zero side effects"]
+    V -->|valid| P["plan_proposal approval<br/>status: pending"]
+    P --> H{"Human Lead decides"}
+    H -->|approved| M["tasks materialize<br/>dep indices → real task IDs<br/><i>plan.executed</i> event"]
+    H -->|"rejected / changes_requested"| N["nothing created"]
+    H -->|decide later| P
+```
+
+A pending proposal for the same goal is idempotent — re-decomposing
+returns the existing approval instead of queueing a duplicate.
+
+### Reports and readiness — computed, never asserted
+
+```mermaid
+flowchart LR
+    DB[("live state:<br/>tasks · approvals<br/>artifacts · runs · evidence")]
+    PR["progress-report<br/>→ reports/progress-report.md"]
+    RR["readiness-report<br/>rubric → ready / needs_work / not_ready<br/>→ submission/*.md"]
+    DB --> PR
+    DB --> RR
+    PR -.->|"unverified evidence listed<br/>under honesty notes"| H["Human Lead"]
+    RR -.->|"fallback plan names every<br/>unverified demo_assertion"| H
+```
+
+Both reports are deterministic functions over the DB — every figure traces
+to a real record. They version artifacts instead of overwriting.
+
+## Using it — the typical session
+
+1. **New Project** (sidebar) — give it a goal. Workspace skeleton +
+   starter templates are seeded on disk.
+2. **Task Board → ✦ Start Dreamer workflow** — five stages queued with
+   cumulative dependencies.
+3. **▶ Run next**, then **Approvals → Approve** — repeat per stage. The
+   run writes the stage's artifact; your approval completes it and
+   unblocks the next stage.
+4. **◈ Propose plan** for anything outside the five stages — the
+   Orchestrator's graph lands in Approvals; approve to materialize it.
+5. **Evidence** — record each pitch claim with its source; verify (source
+   required) or refute as you learn. Agents log claims as `unverified`.
+6. **⟳ Progress report** anytime — who's blocked, what's unverified.
+7. **✓ Readiness** before submitting — rubric verdict + demo checklist
+   with a fallback plan.
 
 ## Layout
 

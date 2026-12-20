@@ -60,15 +60,56 @@ the evidence embedded; `POST /api/tasks/:id/evaluate` routes reviewed work to
 the Evaluator; retry bounded at 3 (`RETRY_EXHAUSTED`). Covered by
 `runtime/quality.test.ts` + evaluate tests in `engine.test.ts`.
 
-## M5 — Orchestrator
+## M5 — Dreamer Workflow Foundation ✅ done
 
-- Automatic decomposition from a goal, routing, dependency-graph execution,
-  `needs_approval` surfacing, progress reporting.
+Solo Hackathon OS is now a Dreamer Product Execution OS: the team helps the
+Human Lead move from an industry problem to a defensible proposal, scoped
+MVP, evidence, and a demo — see the upgrade spec
+(`docs/DREAMER_UPGRADE_PLAN.md` in the upgrade pack).
 
-## M6 — Production Readiness
+- Dreamer roster: `research`→Product Strategist, `innovator`→Innovation
+  Researcher (new), `architect`→Solution Architect, `builder`→MVP Builder,
+  `evaluator`→Critic / Jury Reviewer, `debugger` on call, `orchestrator`
+  coordinating. IDs preserved; migration v4 upgrades existing DBs.
+- New role prompts + mandated artifact paths (`research/problem-brief.md`,
+  `innovation/solution-concept.md`, `architecture/solution-architecture.md`,
+  `implementation/mvp-build-plan.md`, `testing/jury-review.md`).
+- Workspace skeleton extended (`innovation/`, `product/`, `pitch/`,
+  `submission/`, `implementation/tickets/`) + starter templates under
+  `templates/`; symlinked path components rejected.
+- `POST /api/projects/:id/dreamer-kickoff` — idempotent five-stage chain;
+  every stage depends on all ancestors so the Critic receives all upstream
+  artifacts in context.
+- `POST /api/projects/:id/run-next` — runs at most one ready task;
+  `NO_READY_TASK` while the approval gate blocks.
+- Fixed `.gitignore` `workspace/` → `/workspace/` — the pattern was hiding
+  `apps/server/src/workspace/` from git (module missing on clones).
+- UI: "Start Dreamer workflow" on Task Board, per-role deliverable badges on
+  Agent Team, Demo Mode warning on the board.
 
-- Security review, error-handling sweep, perf check, UI polish, full test
-  suite, docs sync.
+**Met** (2026-12-20): covered by `src/dreamer.test.ts` — roster seed,
+migration path, workspace skeleton, kickoff graph + idempotency + 404/400,
+run-next gating, critic receiving all four upstream artifacts, and the
+tool allowlist containing no shell/eval/exec.
+
+## M6 — Orchestrator and progress view
+
+- Orchestrator proposes a task graph (validated: agent IDs, deps, criteria,
+  cycles) → human approval → tasks created.
+- Progress report generated from real tasks/approvals/artifacts/runs into
+  `reports/progress-report.md`; blocked work and unknowns labelled.
+- `needs_approval` surfacing for high-risk orchestrator actions.
+
+## M7 — Evidence and submission readiness
+
+- Evidence register for claims/observations/benchmarks/demo assertions.
+- Rubric-based readiness report; demo checklist + fallback plan.
+
+## M8 — Production hardening
+
+- Provider config, request observability, rate limits, error UX.
+- Code-editing integration only with explicit scoped permissions, diffs,
+  tests, human approval. No shell access as a shortcut.
 
 ## Technical risks
 

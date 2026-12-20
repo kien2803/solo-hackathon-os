@@ -58,8 +58,11 @@ solo-hackathon-os/
   `needs_approval`, `cancelled`; `priority`, `dependencies`,
   `acceptanceCriteria`, `artifacts`.
 - **Agent** — id, name, role, description, capabilities (tool allowlist for
-  the M2 executor), model, status, currentTaskId. Seeded registry:
-  `orchestrator`, `research`, `architect`, `builder`, `debugger`, `evaluator`.
+  the executor), model, status, currentTaskId. Seeded Dreamer roster:
+  `orchestrator` (Chief of Staff), `research` (Product Strategist),
+  `innovator` (Innovation Researcher), `architect` (Solution Architect),
+  `builder` (MVP Builder), `evaluator` (Critic / Jury Reviewer), `debugger`.
+  IDs are stable; migration v4 upgrades existing databases in place.
 - **Artifact** — id, projectId, path (inside workspace), name, type,
   ownerAgent, version, status, sourceTaskId, timestamps. Files live under
   `data/workspaces/<projectId>/`; `artifact_versions` table keeps the
@@ -93,10 +96,13 @@ mirror it) and again in `TaskService.transition` (the authority).
 
 1. Project ids must match `^[a-zA-Z0-9_-]+$`; every path resolves inside
    `data/workspaces/<projectId>/` — `..` escapes → `PATH_ESCAPE` (403).
-2. `seedProject` creates the standard layout (`project/`, `research/`,
-   `architecture/adr/`, `implementation/reports/`, `testing/…`, `logs/…`,
-   `reports/`) plus seed docs (overview, goals, requirements, constraints).
-3. 512 KB per-file limit; writes create parent dirs.
+2. `seedProject` creates the Dreamer layout (`project/`, `research/`,
+   `innovation/`, `product/`, `architecture/adr/`, `implementation/…`,
+   `testing/…`, `logs/…`, `reports/`, `pitch/`, `submission/`) plus seed docs
+   (overview, goals, requirements, constraints) and starter templates under
+   `templates/` for the four mandated deliverables.
+3. 512 KB per-file limit; writes create parent dirs; symlinked path
+   components are rejected (`SYMLINK_NOT_ALLOWED`) and skipped by `listFiles`.
 
 ## Security boundaries
 
@@ -108,7 +114,7 @@ mirror it) and again in `TaskService.transition` (the authority).
 - Route-level JSON Schema validation on writes; prepared statements only;
   `DomainError` carries `{ code, statusCode, details }` → clean HTTP errors.
 
-## REST API surface (M1)
+## REST API surface
 
 ```
 GET/POST  /api/projects                      GET/PATCH  /api/projects/:id
@@ -121,7 +127,21 @@ GET/POST  /api/projects/:id/artifacts        GET        /api/artifacts/:id (+con
 PUT       /api/artifacts/:id/content         PATCH      /api/artifacts/:id
 GET       /api/artifacts/:id/versions
 POST      /api/approvals/:id/decide          GET        /api/health
+
+# Runtime (M2–M5)
+GET       /api/runtime/provider              POST       /api/tasks/:id/run
+GET       /api/tasks/:id/runs                GET        /api/projects/:id/runs
+GET       /api/runs/:id                      POST       /api/runs/:id/escalate
+POST      /api/tasks/:id/evaluate            POST       /api/projects/:id/scaffold
+POST      /api/projects/:id/dreamer-kickoff  POST       /api/projects/:id/run-next
 ```
+
+`dreamer-kickoff { goal? }` creates the five-stage Dreamer chain
+(Product Strategist → Innovation Researcher → Solution Architect →
+MVP Builder → Critic) with cumulative ancestor dependencies; it is
+idempotent on a `[dreamer:*]` marker stored in task descriptions.
+`run-next` executes at most one pending task whose dependencies are all
+`completed` — `NO_READY_TASK` (409) when the approval gate blocks progress.
 
 ## Data flow
 

@@ -64,10 +64,10 @@ describe('projects', () => {
 });
 
 describe('agents', () => {
-  it('seeds the six-agent team', async () => {
+  it('seeds the seven-agent Dreamer team', async () => {
     const agents = (await app.inject({ url: '/api/agents' })).json() as { id: string }[];
     expect(agents.map(a => a.id)).toEqual([
-      'orchestrator', 'research', 'architect', 'builder', 'debugger', 'evaluator',
+      'orchestrator', 'research', 'innovator', 'architect', 'builder', 'evaluator', 'debugger',
     ]);
   });
 });

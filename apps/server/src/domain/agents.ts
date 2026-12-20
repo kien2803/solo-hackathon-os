@@ -20,43 +20,50 @@ function toAgent(r: AgentRow): Agent {
   };
 }
 
-// The default agent team — capabilities are the tool allowlist that
-// ToolExecutor (M2+) will enforce per agent.
+// The default agent team (Dreamer roster). IDs are stable — historical
+// tasks/runs reference them. `capabilities` is the tool allowlist the
+// executor enforces; it lists only tools that actually exist.
 const SEED_AGENTS: Omit<Agent, 'status' | 'currentTaskId' | 'createdAt'>[] = [
   {
-    id: 'orchestrator', name: 'Orchestrator', role: 'Central Manager',
-    description: 'Decomposes goals into tasks, routes work to agents, manages dependencies, verifies deliverables.',
+    id: 'orchestrator', name: 'Orchestrator', role: 'Chief of Staff',
+    description: 'Breaks the approved goal into tasks, tracks dependencies, surfaces decisions, reports progress. Delivers reports/progress-report.md.',
     capabilities: ['task.decompose', 'task.assign', 'review.verify'],
     model: null,
   },
   {
-    id: 'research', name: 'Research Agent', role: 'Research Analyst',
-    description: 'Analyzes requirements, studies technologies and competitors, produces research reports and risk registers.',
+    id: 'research', name: 'Product Strategist', role: 'Product Strategy',
+    description: 'Defines users, pain, current workflow, alternatives, willingness-to-pay hypotheses, validation plan. Delivers research/problem-brief.md.',
     capabilities: ['workspace.read', 'artifact.write'],
     model: null,
   },
   {
-    id: 'architect', name: 'Architect Agent', role: 'Software Architect',
-    description: 'Designs system architecture, component specs, API contracts and implementation plans.',
-    capabilities: ['workspace.read', 'artifact.write', 'diagram.render'],
+    id: 'innovator', name: 'Innovation Researcher', role: 'Innovation Research',
+    description: 'Explores solution concepts, meaningful differentiation, AI necessity, organizer API fit, risks. Delivers innovation/solution-concept.md.',
+    capabilities: ['workspace.read', 'artifact.write'],
     model: null,
   },
   {
-    id: 'builder', name: 'Builder Agent', role: 'Software Engineer',
-    description: 'Implements approved plans: source code, API integration, tests and build reports.',
-    capabilities: ['workspace.read', 'artifact.write', 'code.edit', 'test.run'],
+    id: 'architect', name: 'Solution Architect', role: 'Solution Architecture',
+    description: 'Defines system boundaries, components, data flow, API contracts, evaluation, privacy, failure handling. Delivers architecture/solution-architecture.md.',
+    capabilities: ['workspace.read', 'artifact.write'],
     model: null,
   },
   {
-    id: 'debugger', name: 'Debugger Agent', role: 'Debugging Engineer',
-    description: 'Root-cause analysis: observe → reproduce → diagnose → hypothesize → verify → fix → retest.',
-    capabilities: ['workspace.read', 'logs.read', 'code.edit', 'test.run', 'artifact.write'],
+    id: 'builder', name: 'MVP Builder', role: 'MVP Planning',
+    description: 'Turns approved design into an MVP backlog, acceptance criteria, build sequence, and coding-agent prompts. Delivers implementation/mvp-build-plan.md.',
+    capabilities: ['workspace.read', 'artifact.write'],
     model: null,
   },
   {
-    id: 'evaluator', name: 'Evaluator Agent', role: 'QA & Evaluation Specialist',
-    description: 'Builds test plans, runs evaluations against acceptance criteria, analyzes failure patterns.',
-    capabilities: ['workspace.read', 'test.run', 'artifact.write'],
+    id: 'evaluator', name: 'Critic / Jury Reviewer', role: 'Jury Review',
+    description: 'Challenges assumptions, tests the proposal against the competition rubric, checks evidence and demo quality. Delivers testing/jury-review.md.',
+    capabilities: ['workspace.read', 'artifact.write'],
+    model: null,
+  },
+  {
+    id: 'debugger', name: 'Debugger', role: 'Failure Analysis',
+    description: 'On-demand root-cause analysis of actual failures with reproducible evidence. Delivers testing/failure-analysis.md.',
+    capabilities: ['workspace.read', 'artifact.write'],
     model: null,
   },
 ];

@@ -64,8 +64,8 @@ describe('POST /api/tasks/:id/run', () => {
     // Deliverable actually exists in the workspace + registry
     const arts = (await call('GET', `/api/projects/${proj.id}/artifacts`)).body;
     expect(arts).toHaveLength(1);
-    expect(arts[0].path).toBe('research/research-report.md');
-    const ws = join(dir, 'workspaces', proj.id, 'research', 'research-report.md');
+    expect(arts[0].path).toBe('research/problem-brief.md');
+    const ws = join(dir, 'workspaces', proj.id, 'research', 'problem-brief.md');
     expect(existsSync(ws)).toBe(true);
     expect(readFileSync(ws, 'utf8')).toContain('DEMO MODE');
 

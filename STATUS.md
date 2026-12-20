@@ -2,78 +2,64 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-19 (end of M4)
+> Last updated: 2026-12-20 (end of M5)
 
 ## Where we are
 
 **M1 — Core Workspace ✅** · **M2 — Agent Runtime ✅** · **M3 — First Agent Team ✅**
-**M4 — Quality System: DONE ✅**
+**M4 — Quality System ✅** · **M5 — Dreamer Workflow Foundation: DONE ✅**
 
-Verified working: 35 tests green (9 `shared` + 26 `server`), typecheck + build
-clean. M4 adds:
+Verified working: 45 tests green (9 `shared` + 36 `server`), typecheck + build
+clean. M5 implements the Dreamer upgrade pack
+(`docs/DREAMER_UPGRADE_PLAN.md`):
 
-- **Failure detection** — a failed/timeout run now flips the task to `failed`
-  (was silently left `in_progress`), with run record + trace as evidence.
-- **Bounded retry** — `failed` tasks can be re-run (→ pending → in_progress)
-  up to 3 failed runs, then `RETRY_EXHAUSTED` 409.
-- **Escalation** — `POST /api/runs/:id/escalate` creates a `debugger` task
-  carrying the run id, error, summary, trace path (UI: "Escalate to Debugger"
-  button on failed runs).
-- **Evaluation** — `POST /api/tasks/:id/evaluate` creates an `evaluator` task
-  dependent on the reviewed/completed task (UI: "Evaluate" button).
-- **Debugger capability fix** — migration v3 grants `artifact.write` so RCA /
-  fix reports can be written (seed updated too).
-- `buildApp`/`buildServices` accept an optional provider override — tests
-  drive failure paths through the real API with a throwing stub.
+- **Repo fix** — `.gitignore` `workspace/` → `/workspace/`: the unanchored
+  pattern was hiding `apps/server/src/workspace/` so the module never
+  reached git and clones couldn't build.
+- **Dreamer roster** — `research`→Product Strategist, `innovator`→Innovation
+  Researcher (new id), `architect`→Solution Architect, `builder`→MVP Builder,
+  `evaluator`→Critic / Jury Reviewer, `debugger`→on-call failure analysis.
+  IDs preserved; migration v4 updates existing DBs (insert only when the
+  agents table is already populated — seeding owns fresh DBs). Capabilities
+  trimmed to the tools that exist (`workspace.read`, `artifact.write`).
+- **Prompts + paths** — `runtime/prompts.ts` rewritten per the pack;
+  deliverables: `research/problem-brief.md`, `innovation/solution-concept.md`,
+  `architecture/solution-architecture.md`, `implementation/mvp-build-plan.md`,
+  `testing/jury-review.md`, `testing/failure-analysis.md`,
+  `reports/progress-report.md`.
+- **Workspace** — skeleton extended (`innovation/`, `product/`, `pitch/`,
+  `submission/`, `implementation/tickets/`); starter templates for the four
+  deliverables seeded under `templates/`; symlink path components rejected
+  (`SYMLINK_NOT_ALLOWED`) and skipped in listings.
+- **`POST /api/projects/:id/dreamer-kickoff { goal? }`** — creates the
+  five-stage chain; each stage depends on **all** ancestors so the Critic's
+  run context inlines every upstream deliverable (`MAX_INLINE` raised to 6,
+  total budget 16k chars). Idempotent via `[dreamer:*]` marker in task
+  descriptions — repeat calls return `{ created: false, tasks }`.
+- **`POST /api/projects/:id/run-next`** — runs at most one pending agent
+  task whose deps are all `completed`; `NO_READY_TASK` 409 while the
+  approval gate blocks.
+- **UI** — "✦ Start Dreamer workflow" + Demo Mode badge on Task Board;
+  per-role deliverable shown on Agent Team cards.
 
-## What was built in M2
-
-- `runtime/providers/types.ts` — `LLMProvider` interface (generate/messages/toolCalls)
-- `runtime/providers/demo.ts` — deterministic demo: list → write role artifact →
-  final summary; every output carries a `DEMO MODE` banner; aborts honestly on
-  denied tool calls
-- `runtime/providers/openai.ts` — OpenAI-compatible adapter (`SHOS_LLM_BASE_URL`
-  + `SHOS_LLM_API_KEY` + `SHOS_LLM_MODEL`, keys server-side only)
-- `runtime/prompts.ts` — per-role system prompts + per-role output paths
-- `runtime/tools.ts` — tool registry: `workspace.list_files`,
-  `workspace.read_file`, `artifact.write`; per-agent `capabilities` gate;
-  artifact.write creates-or-versions via ArtifactManager. **No shell, ever.**
-- `runtime/engine.ts` — `AgentRunner`: context → LLM → tool loop, bounded by
-  `MAX_ITERATIONS=10` and `TIMEOUT_MS=120s`; trace steps recorded; run finishes
-  `completed|failed|timeout`; pushes task to `review` only when a real artifact
-  was written
-- `domain/runs.ts` — `agent_runs` table (migration v2) + trace read/write
-- `routes/runtime.ts` — `GET /api/runtime/provider`, `POST /api/tasks/:id/run`,
-  `GET /api/tasks/:id/runs`, `GET /api/projects/:id/runs`, `GET /api/runs/:id`
-  (includes parsed trace)
-- Web: `▶ Run <agent>` button in TaskModal (pending/in_progress, non-human
-  assignee), run history with summary + trace indicator, DEMO/MODEL badge on
-  Agents page
-
-## What's next — M5: Orchestrator
+## What's next — M6: Orchestrator & progress view
 
 Ordered checklist (see `docs/milestones.md`):
 
-- [ ] Orchestrator agent: automatic decomposition — `POST /api/projects/:id/decompose { goal }` → creates the task graph (beyond the fixed scaffold)
-- [ ] Routing: orchestrator decides which agent gets each subtask
-- [ ] Dependency-graph execution helper: "run next ready task(s)" — walk the graph, respect deps + approvals
-- [ ] `needs_approval` surfacing for high-risk orchestrator actions
-- [ ] Progress reporting → `reports/progress-report.md`
-- [ ] **DoD:** a multi-step workflow runs end-to-end with trace, artifacts and human approvals
-
-Key design point: orchestrator currently has NO workspace/artifact
-capabilities — decomposition is a task-graph action, probably a service-level
-method (like scaffold) rather than an agent run. Decide: orchestrator as a
-real agent that *proposes* a task graph (parsed from its artifact/output),
-vs. deterministic decomposer. Likely hybrid: agent proposes → human approves
-→ tasks created.
+- [ ] Orchestrator proposes a task graph (validate agent IDs, deps, criteria,
+      cycles) → human approval → tasks created. Never auto-executes.
+- [ ] Progress report generation → `reports/progress-report.md`, built from
+      real tasks/approvals/artifacts/runs; blocked work labelled.
+- [ ] `needs_approval` surfacing for high-risk orchestrator actions.
+- [ ] **DoD:** orchestrator-proposed plan runs end-to-end with trace,
+      artifacts and human approvals.
 
 ## How to resume
 
 ```bash
 cd "solo-hackathon-os"
 npm install            # if needed
-npm test               # expect 35 green
+npm test               # expect 45 green
 npm run dev:server     # API → http://127.0.0.1:3210
 npm run dev:web        # UI  → http://localhost:5173
 ```
@@ -88,13 +74,16 @@ To use a real LLM: set `SHOS_LLM_BASE_URL` (e.g. `https://api.openai.com/v1`),
 | Task state machine (pure) | `packages/shared/src/status-machine.ts` |
 | Domain types (+ AgentRun/TraceStep/ProviderInfo) | `packages/shared/src/types.ts` |
 | Domain services (+ RunService) | `apps/server/src/domain/*.ts` |
+| Agent roster (seed) | `apps/server/src/domain/agents.ts` |
 | Wiring | `apps/server/src/services.ts` |
-| DB schema + migrations (v2: agent_runs) | `apps/server/src/db/database.ts` |
+| DB schema + migrations (v4: Dreamer roster) | `apps/server/src/db/database.ts` |
 | Agent runtime | `apps/server/src/runtime/` |
-| Workspace boundary | `apps/server/src/workspace/workspace.ts` |
+| Role prompts + output paths | `apps/server/src/runtime/prompts.ts` |
+| Workspace boundary (+ templates) | `apps/server/src/workspace/workspace.ts` |
+| Dreamer kickoff + run-next | `apps/server/src/routes/runtime.ts` |
 | API routes | `apps/server/src/routes/*.ts` |
 | UI store/API client | `apps/web/src/store/useApp.ts`, `src/api/client.ts` |
-| Design docs | `docs/architecture.md`, `docs/milestones.md`, `docs/decisions.md` |
+| Design docs | `docs/DREAMER_UPGRADE_PLAN.md`, `docs/architecture.md`, `docs/milestones.md`, `docs/decisions.md` |
 
 ## Invariants — do not regress
 
@@ -107,7 +96,12 @@ To use a real LLM: set `SHOS_LLM_BASE_URL` (e.g. `https://api.openai.com/v1`),
   gated by `agent.capabilities` (`CAPABILITY_DENIED` on violation).
 - Agent runs are bounded: max 10 iterations, 120 s timeout; a run only
   pushes a task to `review` when it actually produced ≥1 artifact.
-- Workspace paths always resolve inside `data/workspaces/<projectId>/`.
+- The MVP Builder has no code-edit/shell tool — it produces plans and
+  coding prompts only and must never claim code was written or tests run.
+- No invented evidence: customer claims, API capabilities, competitors and
+  metrics must be source-labelled; gaps are marked `unknown`.
+- Workspace paths always resolve inside `data/workspaces/<projectId>/`;
+  symlinked components are rejected.
 - `node:sqlite` is loaded via `createRequire` in `db/database.ts` (Vite 5
   can't resolve it directly).
 

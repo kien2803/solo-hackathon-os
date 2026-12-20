@@ -3,6 +3,17 @@ import { useApp } from '../store/useApp';
 import { api } from '../api/client';
 import type { ProviderInfo } from '@shos/shared';
 
+// Primary deliverable each Dreamer role is accountable for.
+const DELIVERABLE: Record<string, string> = {
+  orchestrator: 'reports/progress-report.md',
+  research: 'research/problem-brief.md',
+  innovator: 'innovation/solution-concept.md',
+  architect: 'architecture/solution-architecture.md',
+  builder: 'implementation/mvp-build-plan.md',
+  evaluator: 'testing/jury-review.md',
+  debugger: 'testing/failure-analysis.md',
+};
+
 export default function AgentsPage() {
   const { agents, tasks, refreshProject } = useApp();
   const [provider, setProvider] = useState<ProviderInfo | null>(null);
@@ -22,8 +33,9 @@ export default function AgentsPage() {
     <div>
       <h1 className="page-title">Agent Team</h1>
       <p className="page-sub">
-        The specialized team. Capabilities are the tool allowlist enforced by the
-        execution engine — agents cannot self-grant more.
+        The Dreamer operating team: problem → concept → architecture → build plan →
+        jury review, with the Debugger on call. Capabilities are the tool allowlist
+        the execution engine enforces — agents cannot self-grant more.
       </p>
       {provider && (
         <div className="card" style={{ marginBottom: 16 }}>
@@ -47,6 +59,11 @@ export default function AgentsPage() {
             </div>
             <div className="dim" style={{ fontSize: 12, marginBottom: 8 }}>{a.role}</div>
             <p style={{ fontSize: 13, margin: '0 0 10px' }}>{a.description}</p>
+            {DELIVERABLE[a.id] && (
+              <div className="mono dim" style={{ fontSize: 12, marginBottom: 10 }}>
+                delivers → {DELIVERABLE[a.id]}
+              </div>
+            )}
             <div style={{ marginBottom: 10 }}>
               {a.capabilities.map(c => <span key={c} className="badge" style={{ marginRight: 4 }}>{c}</span>)}
             </div>

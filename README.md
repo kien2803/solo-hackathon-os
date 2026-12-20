@@ -1,32 +1,40 @@
 # Solo Hackathon OS
 
-An AI-powered development team for solo builders. You are the **Human Lead** —
-an Orchestrator plus specialized agents (research, architecture, building,
-debugging, evaluation) produce **verifiable artifacts** in a shared workspace
-under human control.
+An AI-powered operating team for a solo product builder competing in **The
+Dreamer** track. You are the **Human Lead** — an Orchestrator plus specialized
+agents (Product Strategist, Innovation Researcher, Solution Architect, MVP
+Builder, Critic / Jury Reviewer, Debugger) produce **verifiable artifacts** in
+a shared workspace under human control.
 
-## Status: Milestone 1 — Core Workspace ✅
+## Status: Milestone 5 — Dreamer Workflow Foundation ✅
 
-Working today (no LLM required):
+Working today:
 
 - Projects with a goal + seeded shared workspace on disk
-  (`data/workspaces/<projectId>/`)
+  (`data/workspaces/<projectId>/`) — Dreamer layout with starter templates
 - Task management with an **enforced state machine**
   (`pending → in_progress → review → completed`, plus `blocked`, `failed`,
   `needs_approval`, `cancelled`), dependency gating, and cycle detection
 - **Evidence-checked completion** — entering `review` always opens a
   `task_review` approval; the only path to `completed` is a human decision in
   the Approval Center (`approved` / `rejected` / `changes_requested`)
-- Seeded six-agent registry with per-agent capability allowlists (the tool
-  permissions the M2 Tool Executor will enforce)
-- Artifact registry: real workspace files + `artifact_versions` history table,
-  file-size and path-boundary enforcement
+- Seven-agent Dreamer roster with per-agent capability allowlists (the tool
+  permissions the executor enforces); stable IDs + migration for existing DBs
+- **Bounded agent runtime** — per-task LLM runs produce real artifacts with
+  full traces; Demo Mode labels its output; failures flip tasks to `failed`
+  with bounded retry, escalation to the Debugger, and evaluation passes
+- **`POST /api/projects/:id/dreamer-kickoff`** — creates the five-stage
+  workflow (problem brief → solution concept → architecture → MVP plan →
+  jury review), idempotent on repeat calls
+- **`POST /api/projects/:id/run-next`** — runs the next task whose
+  dependencies are all approved; `NO_READY_TASK` while the gate blocks
+- Artifact registry: real workspace files + `artifact_versions` history
 - Append-only event log → per-project and per-task Activity feeds
 - Dark "engineering command center" UI: Dashboard, Task Board, Agent Team,
   Workspace browser, Approvals, Activity
 
-Not yet: LLM runtime (M2), agent execution pipeline (M3), Debugger/Evaluator
-automation (M4), automatic orchestration (M5).
+Not yet: orchestrator-proposed task graphs + progress reports (M6), evidence
+register + submission readiness (M7), production hardening (M8).
 
 ## Layout
 
@@ -62,16 +70,20 @@ npm run build      # production build of the web app
 
 ## Design docs
 
+- `docs/DREAMER_UPGRADE_PLAN.md` — Dreamer operating-team spec (roster,
+  stages, invariants)
 - `docs/audit.md` — Phase A repository audit (Academy pattern mapping)
 - `docs/architecture.md` — domain model, state machine, security boundaries
-- `docs/milestones.md` — M1–M6 plan with definitions of done
+- `docs/milestones.md` — M1–M8 plan with definitions of done
 - `docs/decisions.md` — decisions awaiting Human Lead sign-off
 
 ## Principles enforced in code
 
 - Never fake a result: task completion is gated behind a human approval,
-  artifacts are real files, and there is no LLM call until a real provider
-  is configured (Demo Mode arrives with the M2 runtime).
+  artifacts are real files, and Demo Mode output is always labelled
+  synthetic.
 - Every mutation appends to the event log — the audit trail is not optional.
 - All workspace I/O goes through `WorkspaceManager`; every path resolves
   inside `data/workspaces/<projectId>/` and escapes are rejected.
+- Agents have no shell, eval, or exec tool — only an allowlist of typed
+  tools gated by `agent.capabilities`.

@@ -80,4 +80,9 @@ export const api = {
   evaluateTask: (id: string) => post<AgentTask>(`/api/tasks/${id}/evaluate`),
   scaffoldPipeline: (projectId: string, goal?: string) =>
     post<AgentTask[]>(`/api/projects/${projectId}/scaffold`, goal ? { goal } : {}),
+  dreamerKickoff: (projectId: string, goal?: string) =>
+    post<{ created: boolean; tasks: AgentTask[] }>(
+      `/api/projects/${projectId}/dreamer-kickoff`, goal ? { goal } : {},
+    ),
+  runNextTask: (projectId: string) => post<AgentRun>(`/api/projects/${projectId}/run-next`),
 };

@@ -9,8 +9,8 @@ import { outputPathFor } from './prompts.js';
 // prompt bounded.
 
 const MAX_ARTIFACT_CHARS = 4_000;
-const MAX_TOTAL_CHARS = 12_000;
-const MAX_INLINE = 3;
+const MAX_TOTAL_CHARS = 16_000;
+const MAX_INLINE = 6; // critic reviews up to 4 upstream deliverables
 const MAX_INDEX = 15;
 
 export interface RunContext {

@@ -143,6 +143,54 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       WHERE id = 'debugger';
     `,
   },
+  {
+    version: 4,
+    // Dreamer roster: add innovator, update display metadata, and trim
+    // capabilities to the tools that actually exist. IDs stay stable so
+    // historical tasks/runs keep resolving.
+    sql: `
+      -- Only upgrade a populated roster: on a fresh DB seedIfEmpty() owns the
+      -- full insert (an unconditional INSERT would make the seed see n>0 and
+      -- leave a one-agent table).
+      INSERT INTO agents
+        (id, name, role, description, capabilities, model, status, current_task_id, created_at)
+      SELECT 'innovator', 'Innovation Researcher', 'Innovation Research',
+        'Explores solution concepts, meaningful differentiation, AI necessity, organizer API fit, risks. Delivers innovation/solution-concept.md.',
+        '["workspace.read","artifact.write"]', NULL, 'idle', NULL, datetime('now')
+      WHERE EXISTS (SELECT 1 FROM agents)
+        AND NOT EXISTS (SELECT 1 FROM agents WHERE id = 'innovator');
+
+      UPDATE agents SET name = 'Orchestrator', role = 'Chief of Staff',
+        description = 'Breaks the approved goal into tasks, tracks dependencies, surfaces decisions, reports progress. Delivers reports/progress-report.md.',
+        capabilities = '["task.decompose","task.assign","review.verify"]'
+      WHERE id = 'orchestrator';
+
+      UPDATE agents SET name = 'Product Strategist', role = 'Product Strategy',
+        description = 'Defines users, pain, current workflow, alternatives, willingness-to-pay hypotheses, validation plan. Delivers research/problem-brief.md.',
+        capabilities = '["workspace.read","artifact.write"]'
+      WHERE id = 'research';
+
+      UPDATE agents SET name = 'Solution Architect', role = 'Solution Architecture',
+        description = 'Defines system boundaries, components, data flow, API contracts, evaluation, privacy, failure handling. Delivers architecture/solution-architecture.md.',
+        capabilities = '["workspace.read","artifact.write"]'
+      WHERE id = 'architect';
+
+      UPDATE agents SET name = 'MVP Builder', role = 'MVP Planning',
+        description = 'Turns approved design into an MVP backlog, acceptance criteria, build sequence, and coding-agent prompts. Delivers implementation/mvp-build-plan.md.',
+        capabilities = '["workspace.read","artifact.write"]'
+      WHERE id = 'builder';
+
+      UPDATE agents SET name = 'Critic / Jury Reviewer', role = 'Jury Review',
+        description = 'Challenges assumptions, tests the proposal against the competition rubric, checks evidence and demo quality. Delivers testing/jury-review.md.',
+        capabilities = '["workspace.read","artifact.write"]'
+      WHERE id = 'evaluator';
+
+      UPDATE agents SET name = 'Debugger', role = 'Failure Analysis',
+        description = 'On-demand root-cause analysis of actual failures with reproducible evidence. Delivers testing/failure-analysis.md.',
+        capabilities = '["workspace.read","artifact.write"]'
+      WHERE id = 'debugger';
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

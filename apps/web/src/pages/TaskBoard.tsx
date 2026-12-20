@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from '../store/useApp';
 import { api } from '../api/client';
 import TaskModal from '../components/TaskModal';
-import type { AgentTask, TaskStatus } from '@shos/shared';
+import type { AgentTask, ProviderInfo, TaskStatus } from '@shos/shared';
 
 const COLUMNS: { status: TaskStatus; label: string }[] = [
   { status: 'pending', label: 'Pending' },
@@ -14,11 +14,18 @@ const COLUMNS: { status: TaskStatus; label: string }[] = [
 ];
 
 export default function TaskBoard() {
-  const { tasks, agents, projects, currentProjectId, refreshProject } = useApp();
+  const { tasks, agents, projects, currentProjectId, refreshProject, setError } = useApp();
   const [open, setOpen] = useState<AgentTask | null | 'new'>(null);
   const [showDone, setShowDone] = useState(false);
   const [scaffolding, setScaffolding] = useState(false);
+  const [kickingOff, setKickingOff] = useState(false);
+  const [kickoffNote, setKickoffNote] = useState<string | null>(null);
+  const [provider, setProvider] = useState<ProviderInfo | null>(null);
   const project = projects.find(p => p.id === currentProjectId) ?? null;
+
+  useEffect(() => {
+    api.providerInfo().then(setProvider).catch(() => {});
+  }, []);
 
   const scaffold = async () => {
     if (!project) return;
@@ -28,6 +35,22 @@ export default function TaskBoard() {
       await refreshProject();
     } finally {
       setScaffolding(false);
+    }
+  };
+
+  const kickoff = async () => {
+    if (!project) return;
+    setKickingOff(true);
+    try {
+      const res = await api.dreamerKickoff(project.id);
+      setKickoffNote(res.created
+        ? `Dreamer workflow created — ${res.tasks.length} stages queued.`
+        : 'Dreamer workflow already exists — existing tasks shown.');
+      await refreshProject();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setKickingOff(false);
     }
   };
 
@@ -45,11 +68,24 @@ export default function TaskBoard() {
           <input type="checkbox" checked={showDone} onChange={e => setShowDone(e.target.checked)} />
           {' '}show done/cancelled
         </label>
+        {provider?.demo && (
+          <span className="badge demo">DEMO MODE — outputs are synthetic</span>
+        )}
         <button onClick={scaffold} disabled={scaffolding || !project}>
           {scaffolding ? 'Scaffolding…' : '⚑ Scaffold pipeline'}
         </button>
+        <button className="primary" onClick={kickoff} disabled={kickingOff || !project}>
+          {kickingOff ? 'Starting…' : '✦ Start Dreamer workflow'}
+        </button>
         <button className="primary" onClick={() => setOpen('new')}>+ New Task</button>
       </div>
+
+      {kickoffNote && (
+        <div className="dim" style={{ marginBottom: 10, fontSize: 12 }}
+          onClick={() => setKickoffNote(null)}>
+          {kickoffNote} — click to dismiss
+        </div>
+      )}
 
       <div className="kanban">
         {COLUMNS.map(col => {

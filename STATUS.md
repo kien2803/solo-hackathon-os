@@ -2,7 +2,7 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-20 (M8a — Provider Preflight)
+> Last updated: 2026-12-20 (UX V1 applied)
 
 ## Where we are
 
@@ -13,6 +13,16 @@
 
 Verified working: 64 tests green (9 `shared` + 55 `server`), typecheck + build
 clean.
+
+**UX V1** (the `ux-v1` patch pack — frontend only, no API/schema/state-machine
+changes): Overview shows ONE context-aware primary action (approvals →
+failures → start workflow → run next → readiness → idle) plus the five
+Dreamer stages in plain language and a Demo Mode notice; Tasks keeps
+"Start guided workflow" / "Run next task" primary with advanced actions
+under "More actions" and plain-language columns; nav renamed (Overview,
+Tasks, AI Team, Files, Evidence, Activity, My Decisions); project creation
+requires a one-sentence goal; responsive layout + focus states added.
+See `docs/UX_V1_PLAN.md` for intent + manual QA checklist.
 
 **M8a adds provider preflight** (the `m8-provider-preflight` patch pack):
 

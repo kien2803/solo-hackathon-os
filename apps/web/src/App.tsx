@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Routes, Route, NavLink, useNavigate } from 'react-router-dom';
 import { useApp } from './store/useApp';
 import Dashboard from './pages/Dashboard';
@@ -9,16 +9,15 @@ import ActivityPage from './pages/ActivityPage';
 import ApprovalsPage from './pages/ApprovalsPage';
 import EvidencePage from './pages/EvidencePage';
 import NewProjectModal from './components/NewProjectModal';
-import { useState } from 'react';
 
 const NAV = [
-  { to: '/', label: 'Dashboard', icon: '▦' },
-  { to: '/tasks', label: 'Task Board', icon: '☷' },
-  { to: '/agents', label: 'Agent Team', icon: '◈' },
-  { to: '/workspace', label: 'Workspace', icon: '▤' },
+  { to: '/', label: 'Overview', icon: '▦' },
+  { to: '/tasks', label: 'Tasks', icon: '☷' },
+  { to: '/agents', label: 'AI Team', icon: '◈' },
+  { to: '/workspace', label: 'Files', icon: '▤' },
   { to: '/evidence', label: 'Evidence', icon: '⚖' },
   { to: '/activity', label: 'Activity', icon: '◔' },
-  { to: '/approvals', label: 'Approvals', icon: '✓' },
+  { to: '/approvals', label: 'My Decisions', icon: '✓' },
 ];
 
 export default function App() {
@@ -32,44 +31,34 @@ export default function App() {
   return (
     <div className="layout">
       <aside className="sidebar">
-        <div className="brand">Solo Hackathon <span>OS</span></div>
-        <nav>
+        <div className="brand">Solo Hackathon <span>OS</span><small>Build with your AI team</small></div>
+        <nav aria-label="Main navigation">
           {NAV.map(n => (
-            <NavLink key={n.to} to={n.to} end={n.to === '/'}
-              className={({ isActive }) => isActive ? 'active' : ''}>
-              <span>{n.icon}</span> {n.label}
-              {n.to === '/approvals' && pendingApprovals > 0 && (
-                <span className="badge needs_approval" style={{ marginLeft: 'auto' }}>{pendingApprovals}</span>
-              )}
+            <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => isActive ? 'active' : ''}>
+              <span aria-hidden="true">{n.icon}</span> {n.label}
+              {n.to === '/approvals' && pendingApprovals > 0 && <span className="badge needs_approval nav-count">{pendingApprovals}</span>}
             </NavLink>
           ))}
         </nav>
         <div className="project-picker">
-          <select
-            value={currentProjectId ?? ''}
-            onChange={e => { selectProject(e.target.value || null); navigate('/'); }}
-          >
+          <label htmlFor="project-select">Current project</label>
+          <select id="project-select" value={currentProjectId ?? ''} onChange={e => { selectProject(e.target.value || null); navigate('/'); }}>
             <option value="">— select project —</option>
             {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
-          <button className="primary" style={{ width: '100%', marginTop: 8 }}
-            onClick={() => setShowNew(true)}>
-            + New Project
-          </button>
+          <button className="primary" style={{ width: '100%', marginTop: 8 }} onClick={() => setShowNew(true)}>+ New project</button>
         </div>
       </aside>
 
       <main className="main">
-        {error && (
-          <div className="error-banner" onClick={() => setError(null)}>
-            {error} — click to dismiss
-          </div>
-        )}
+        {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError(null)}>Dismiss</button></div>}
         {!currentProjectId ? (
-          <div className="empty" style={{ marginTop: 120 }}>
-            <h2>No project selected</h2>
-            <p>Create a project to start orchestrating your agent team.</p>
-            <button className="primary" onClick={() => setShowNew(true)}>+ New Project</button>
+          <div className="welcome-empty">
+            <div className="eyebrow">YOUR PROJECT WORKSPACE</div>
+            <h1>Turn an idea into a working product.</h1>
+            <p>Create a project, describe what you want to achieve, and let your AI team prepare the first steps. You stay in control of every important decision.</p>
+            <button className="primary" onClick={() => setShowNew(true)}>Create your first project</button>
+            <div className="welcome-steps"><span>1. Define the goal</span><span>2. Start the guided workflow</span><span>3. Review the AI team's work</span></div>
           </div>
         ) : (
           <Routes>

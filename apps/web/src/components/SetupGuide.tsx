@@ -87,7 +87,7 @@ export default function SetupGuide({ onNewProject }: { onNewProject: () => void 
     !provider ? { label: apiUp === false ? 'NOT CONNECTED' : 'checking…', cls: apiUp === false ? 'error' : 'pending', done: false }
     : provider.demo ? { label: 'DEMO MODE', cls: 'demo', done: true }
     : check ? (check.ok ? { label: 'CONNECTED', cls: 'approved', done: true } : { label: 'NOT CONNECTED', cls: 'error', done: false })
-    : { label: 'NOT CONFIGURED', cls: 'pending', done: false };
+    : { label: 'not tested', cls: 'pending', done: false };
 
   const s3 = hasProject
     ? { label: 'COMPLETED', cls: 'approved', done: true }

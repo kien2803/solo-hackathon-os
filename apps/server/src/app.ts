@@ -8,6 +8,7 @@ import { registerTaskRoutes } from './routes/tasks.js';
 import { registerAgentRoutes } from './routes/agents.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
 import { registerMiscRoutes } from './routes/misc.js';
+import { registerEvidenceRoutes } from './routes/evidence.js';
 import { registerRuntimeRoutes } from './routes/runtime.js';
 import type { LlmConfig } from './config.js';
 import type { LLMProvider } from './runtime/providers/types.js';
@@ -40,6 +41,7 @@ export function buildApp(
   registerTaskRoutes(app, services);
   registerAgentRoutes(app, services);
   registerArtifactRoutes(app, services);
+  registerEvidenceRoutes(app, services);
   registerRuntimeRoutes(app, services);
 
   app.addHook('onClose', async () => { db.close(); });

@@ -33,15 +33,23 @@ Working today:
   indices, acceptance criteria, acyclicity, bounds) and parked as a
   `plan_proposal` approval — tasks materialize only on human approval
 - **`POST /api/projects/:id/progress-report`** — deterministic report built
-  from live tasks/approvals/artifacts/runs, versioned at
+  from live tasks/approvals/artifacts/runs/evidence, versioned at
   `reports/progress-report.md`; blocked work and unknowns are labelled
+- **Evidence register** — every pitch claim is a first-class record
+  (`claim | observation | benchmark | demo_assertion`); agents record via
+  `evidence.record` but only a human can mark `verified`, and only with a
+  source. Refuted entries stay as audit trail.
+- **`POST /api/projects/:id/readiness-report`** — rubric-based verdict
+  (`ready | needs_work | not_ready`) over the mandated deliverables,
+  evidence coverage and open decisions; versions
+  `submission/readiness-report.md` + `submission/demo-checklist.md` with a
+  fallback plan naming every unverified demo assertion
 - Artifact registry: real workspace files + `artifact_versions` history
 - Append-only event log → per-project and per-task Activity feeds
 - Dark "engineering command center" UI: Dashboard, Task Board, Agent Team,
-  Workspace browser, Approvals, Activity
+  Workspace browser, Evidence, Approvals, Activity
 
-Not yet: evidence register + submission readiness (M7), production
-hardening (M8).
+Not yet: production hardening (M8).
 
 ## Layout
 

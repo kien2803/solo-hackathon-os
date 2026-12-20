@@ -119,10 +119,33 @@ agent/forward-dep/criteria-free plans all 400 `BAD_PLAN`, full e2e
 (decompose → approve → run-next × 3 → approve each → completed → progress
 report), and report versioning + blocked-work labelling.
 
-## M7 — Evidence and submission readiness
+## M7 — Evidence and submission readiness ✅ done
 
-- Evidence register for claims/observations/benchmarks/demo assertions.
-- Rubric-based readiness report; demo checklist + fallback plan.
+- **Evidence register** (`evidence` table, migration v5; `EvidenceItem` in
+  shared types): kinds `claim | observation | benchmark | demo_assertion`,
+  statuses `unverified | verified | refuted | unknown`. Invariants enforced
+  in `domain/evidence.ts`: `verified` requires a source; non-human actors
+  can only record `unverified`/`unknown` — verification is a human decision.
+  No DELETE — refuted entries stay as audit trail.
+- `GET/POST /api/projects/:id/evidence` (kind/status filters) +
+  `PATCH /api/evidence/:id`.
+- `evidence.record` tool — producing agents log claims during runs; the
+  tool only emits `unverified`/`unknown`, so agents cannot self-verify.
+- `POST /api/projects/:id/readiness-report` — deterministic
+  `domain/readiness.ts` rubric (5 mandated deliverables, evidence coverage,
+  open approvals, unfinished tasks) → verdict `ready | needs_work |
+  not_ready`; versions `submission/readiness-report.md` +
+  `submission/demo-checklist.md` (fallback plan names every unverified
+  demo_assertion). `readiness.reported` event carries the verdict.
+- Progress report now includes the evidence snapshot and lists
+  unverified/unknown records under "Unknowns / honesty notes" — every claim
+  in reports traces to an evidence id or is labelled.
+- UI: Evidence page (record/filter/verify/refute), "✓ Readiness" buttons.
+
+**Met** (2026-12-20): covered by `src/evidence.test.ts` — record/validate/
+verify/refute, filters, agent-recorded evidence landing as `unverified`
+through the real engine path, bare-project `not_ready` verdict, artifact
+versioning, demo-checklist fallback naming, progress-report integration.
 
 ## M8 — Production hardening
 

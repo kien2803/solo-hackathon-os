@@ -7,6 +7,7 @@ import AgentsPage from './pages/AgentsPage';
 import WorkspacePage from './pages/WorkspacePage';
 import ActivityPage from './pages/ActivityPage';
 import ApprovalsPage from './pages/ApprovalsPage';
+import EvidencePage from './pages/EvidencePage';
 import NewProjectModal from './components/NewProjectModal';
 import { useState } from 'react';
 
@@ -15,6 +16,7 @@ const NAV = [
   { to: '/tasks', label: 'Task Board', icon: '☷' },
   { to: '/agents', label: 'Agent Team', icon: '◈' },
   { to: '/workspace', label: 'Workspace', icon: '▤' },
+  { to: '/evidence', label: 'Evidence', icon: '⚖' },
   { to: '/activity', label: 'Activity', icon: '◔' },
   { to: '/approvals', label: 'Approvals', icon: '✓' },
 ];
@@ -75,6 +77,7 @@ export default function App() {
             <Route path="/tasks" element={<TaskBoard />} />
             <Route path="/agents" element={<AgentsPage />} />
             <Route path="/workspace" element={<WorkspacePage />} />
+            <Route path="/evidence" element={<EvidencePage />} />
             <Route path="/activity" element={<ActivityPage />} />
             <Route path="/approvals" element={<ApprovalsPage />} />
           </Routes>

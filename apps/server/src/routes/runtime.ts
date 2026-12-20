@@ -4,6 +4,7 @@ import { DomainError } from '../domain/errors.js';
 import type { Services } from '../services.js';
 import { buildDecomposeMessages, parsePlanProposal } from '../runtime/plan.js';
 import { buildProgressReport } from '../domain/progress.js';
+import { buildReadiness } from '../domain/readiness.js';
 
 // M5 Dreamer workflow — the deterministic kickoff chain. `marker` is stored
 // inside each task description so a repeated kickoff can return the existing
@@ -221,6 +222,7 @@ export function registerRuntimeRoutes(app: FastifyInstance, s: Services): void {
       approvals: s.approvals.list(projectId),
       artifacts: s.artifacts.list(projectId),
       runs: s.runs.listForProject(projectId),
+      evidence: s.evidence.list(projectId),
       demo: s.provider.isDemo,
     });
     const existing = s.artifacts.list(projectId)
@@ -233,6 +235,37 @@ export function registerRuntimeRoutes(app: FastifyInstance, s: Services): void {
         );
     reply.code(201);
     return { artifact, report };
+  });
+
+  // M7: rubric-based submission readiness + demo checklist/fallback plan —
+  // deterministic over live state; every check cites real entity ids and
+  // every claim in the report traces to an evidence record or is labelled.
+  app.post('/api/projects/:id/readiness-report', async (req, reply) => {
+    const projectId = (req.params as { id: string }).id;
+    const project = s.projects.get(projectId); // 404 if missing
+    const result = buildReadiness({
+      project,
+      tasks: s.tasks.list(projectId),
+      artifacts: s.artifacts.list(projectId),
+      approvals: s.approvals.list(projectId),
+      evidence: s.evidence.list(projectId),
+      demo: s.provider.isDemo,
+    });
+    const upsert = (path: string, name: string, content: string) => {
+      const existing = s.artifacts.list(projectId).find(a => a.path === path);
+      return existing
+        ? s.artifacts.updateContent(existing.id, content, 'agent:orchestrator', 'readiness update')
+        : s.artifacts.create(
+            { projectId, path, name, content }, 'agent:orchestrator',
+          );
+    };
+    const report = upsert('submission/readiness-report.md', 'Readiness Report', result.report);
+    const checklist = upsert('submission/demo-checklist.md', 'Demo Checklist & Fallback Plan', result.checklist);
+    s.events.append(projectId, 'readiness.reported', 'agent:orchestrator',
+      `Readiness report generated — verdict ${result.verdict}`,
+      { data: { verdict: result.verdict, checks: result.checks.map(c => `${c.id}:${c.status}`) } });
+    reply.code(201);
+    return { verdict: result.verdict, checks: result.checks, report, checklist };
   });
 
   app.get('/api/runtime/provider', async () => ({

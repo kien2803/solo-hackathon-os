@@ -191,6 +191,32 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       WHERE id = 'debugger';
     `,
   },
+  {
+    version: 5,
+    // M7: evidence register — first-class records backing every claim.
+    // Producing agents get evidence.record so runs can log claims (always
+    // recorded as `unverified`; only a human verifies, and only with a
+    // source). No DELETE — refuted entries stay as audit trail.
+    sql: `
+      CREATE TABLE evidence (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id),
+        kind TEXT NOT NULL,
+        statement TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'unverified',
+        notes TEXT NOT NULL DEFAULT '',
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_evidence_project ON evidence(project_id, status);
+
+      UPDATE agents SET capabilities = '["workspace.read","artifact.write","evidence.record"]'
+      WHERE id IN ('research','innovator','architect','builder','evaluator','debugger')
+        AND capabilities NOT LIKE '%evidence.record%';
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

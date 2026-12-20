@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type {
   Project, AgentTask, Agent, Artifact, ActivityEvent,
-  ApprovalRequest, TaskStatus,
+  ApprovalRequest, TaskStatus, EvidenceItem,
 } from '@shos/shared';
 import { api } from '../api/client';
 
@@ -14,6 +14,7 @@ interface AppState {
   artifacts: Artifact[];
   events: ActivityEvent[];
   approvals: ApprovalRequest[];
+  evidence: EvidenceItem[];
   loading: boolean;
   error: string | null;
 
@@ -25,12 +26,14 @@ interface AppState {
   updateTask: (id: string, patch: Partial<AgentTask>) => Promise<AgentTask>;
   transitionTask: (id: string, to: TaskStatus, note?: string) => Promise<AgentTask>;
   decideApproval: (id: string, decision: 'approved' | 'rejected' | 'changes_requested', resolution?: string) => Promise<void>;
+  createEvidence: (input: Parameters<typeof api.createEvidence>[1]) => Promise<EvidenceItem>;
+  updateEvidence: (id: string, patch: Parameters<typeof api.updateEvidence>[1]) => Promise<EvidenceItem>;
   setError: (e: string | null) => void;
 }
 
 export const useApp = create<AppState>()(persist((set, get) => ({
   projects: [], currentProjectId: null,
-  tasks: [], agents: [], artifacts: [], events: [], approvals: [],
+  tasks: [], agents: [], artifacts: [], events: [], approvals: [], evidence: [],
   loading: false, error: null,
 
   bootstrap: async () => {
@@ -49,7 +52,7 @@ export const useApp = create<AppState>()(persist((set, get) => ({
   },
 
   selectProject: async (id) => {
-    set({ currentProjectId: id, tasks: [], artifacts: [], events: [], approvals: [] });
+    set({ currentProjectId: id, tasks: [], artifacts: [], events: [], approvals: [], evidence: [] });
     if (id) await get().refreshProject();
   },
 
@@ -58,11 +61,12 @@ export const useApp = create<AppState>()(persist((set, get) => ({
     if (!pid) return;
     set({ loading: true });
     try {
-      const [tasks, artifacts, events, approvals, agents] = await Promise.all([
+      const [tasks, artifacts, events, approvals, agents, evidence] = await Promise.all([
         api.listTasks(pid), api.listArtifacts(pid),
         api.listEvents(pid), api.listApprovals(pid), api.listAgents(),
+        api.listEvidence(pid),
       ]);
-      set({ tasks, artifacts, events, approvals, agents, loading: false, error: null });
+      set({ tasks, artifacts, events, approvals, agents, evidence, loading: false, error: null });
     } catch (e) {
       set({ loading: false, error: (e as Error).message });
     }
@@ -97,6 +101,18 @@ export const useApp = create<AppState>()(persist((set, get) => ({
   decideApproval: async (id, decision, resolution) => {
     await api.decideApproval(id, decision, resolution);
     await get().refreshProject();
+  },
+
+  createEvidence: async (input) => {
+    const e = await api.createEvidence(get().currentProjectId!, input);
+    await get().refreshProject();
+    return e;
+  },
+
+  updateEvidence: async (id, patch) => {
+    const e = await api.updateEvidence(id, patch);
+    await get().refreshProject();
+    return e;
   },
 
   setError: (e) => set({ error: e }),

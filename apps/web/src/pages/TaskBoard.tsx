@@ -101,6 +101,23 @@ export default function TaskBoard() {
     }
   };
 
+  const readiness = async () => {
+    if (!project) return;
+    setKickingOff(true);
+    setKickoffNote(null);
+    try {
+      const res = await api.generateReadinessReport(project.id);
+      setKickoffNote(
+        `Readiness: ${res.verdict.replace('_', ' ')} — ${res.report.path} (v${res.report.version}) + ${res.checklist.path}.`,
+      );
+      await refreshProject();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setKickingOff(false);
+    }
+  };
+
   const visible = (t: AgentTask) =>
     showDone || !['completed', 'cancelled'].includes(t.status);
   const agentName = (id: string) =>
@@ -132,6 +149,9 @@ export default function TaskBoard() {
         </button>
         <button onClick={progressReport} disabled={kickingOff || !project}>
           ⟳ Progress report
+        </button>
+        <button onClick={readiness} disabled={kickingOff || !project}>
+          ✓ Readiness
         </button>
         <button className="primary" onClick={() => setOpen('new')}>+ New Task</button>
       </div>

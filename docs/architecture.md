@@ -135,6 +135,8 @@ GET       /api/runs/:id                      POST       /api/runs/:id/escalate
 POST      /api/tasks/:id/evaluate            POST       /api/projects/:id/scaffold
 POST      /api/projects/:id/dreamer-kickoff  POST       /api/projects/:id/run-next
 POST      /api/projects/:id/decompose        POST       /api/projects/:id/progress-report
+GET/POST  /api/projects/:id/evidence         PATCH      /api/evidence/:id
+POST      /api/projects/:id/readiness-report
 ```
 
 `dreamer-kickoff { goal? }` creates the five-stage Dreamer chain
@@ -155,9 +157,20 @@ stored as a `plan_proposal` approval carrying the task list in its payload;
 auto-execute — the approval gate is the only path to task creation.
 
 `progress-report` is deterministic — `domain/progress.ts` aggregates real
-tasks, approvals, artifacts and runs (blocked work names its unmet
-dependencies, unknowns are explicit, Demo Mode is labelled) and versions
-`reports/progress-report.md` under `agent:orchestrator`.
+tasks, approvals, artifacts, runs and evidence (blocked work names its
+unmet dependencies, unverified evidence lands under honesty notes, Demo
+Mode is labelled) and versions `reports/progress-report.md` under
+`agent:orchestrator`.
+
+`evidence` is the register behind every pitch claim (M7): `verified`
+requires a source, non-human actors can only record `unverified`/`unknown`,
+and `refuted` replaces deletion. The `evidence.record` tool lets runs log
+claims — verification stays a human decision. `readiness-report` runs
+`domain/readiness.ts`: a deterministic rubric (mandated deliverables,
+evidence coverage, open approvals, unfinished tasks) producing
+`ready | needs_work | not_ready` and versioning
+`submission/readiness-report.md` + `submission/demo-checklist.md`, whose
+fallback plan names every unverified `demo_assertion`.
 
 ## Data flow
 

@@ -6,6 +6,7 @@ import { ProjectService } from './domain/projects.js';
 import { TaskService } from './domain/tasks.js';
 import { ArtifactManager } from './domain/artifacts.js';
 import { ApprovalManager } from './domain/approvals.js';
+import { EvidenceService } from './domain/evidence.js';
 import { RunService } from './domain/runs.js';
 import { WorkspaceManager } from './workspace/workspace.js';
 import { AgentRunner } from './runtime/engine.js';
@@ -20,6 +21,7 @@ export interface Services {
   tasks: TaskService;
   artifacts: ArtifactManager;
   approvals: ApprovalManager;
+  evidence: EvidenceService;
   workspace: WorkspaceManager;
   runs: RunService;
   provider: LLMProvider;
@@ -34,9 +36,12 @@ export function buildServices(db: DatabaseSync, dataDir: string, llm: LlmConfig,
   const tasks = new TaskService(db, events, agents);
   const artifacts = new ArtifactManager(db, events, workspace);
   const approvals = new ApprovalManager(db, events);
+  const evidence = new EvidenceService(db, events);
   const runs = new RunService(db, events, workspace);
   const resolvedProvider = provider ?? resolveProvider(llm);
-  const runner = new AgentRunner({ agents, projects, tasks, artifacts, runs, workspace }, resolvedProvider);
+  const runner = new AgentRunner(
+    { agents, projects, tasks, artifacts, evidence, runs, workspace }, resolvedProvider,
+  );
 
   // Cycle wiring: review→approval needs task writes; decide() drives tasks.
   tasks.approvals = approvals;
@@ -45,5 +50,5 @@ export function buildServices(db: DatabaseSync, dataDir: string, llm: LlmConfig,
 
   agents.seedIfEmpty();
 
-  return { db, events, agents, projects, tasks, artifacts, approvals, workspace, runs, provider: resolvedProvider, runner };
+  return { db, events, agents, projects, tasks, artifacts, approvals, evidence, workspace, runs, provider: resolvedProvider, runner };
 }

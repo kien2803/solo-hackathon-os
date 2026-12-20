@@ -64,7 +64,7 @@ describe('Dreamer roster', () => {
     expect(byId.get('builder')?.name).toBe('MVP Builder');
     expect(byId.get('evaluator')?.name).toBe('Critic / Jury Reviewer');
     // Builder honestly has no code-edit/test-run capability — plans only.
-    expect(byId.get('builder')?.capabilities).toEqual(['workspace.read', 'artifact.write']);
+    expect(byId.get('builder')?.capabilities).toEqual(['workspace.read', 'artifact.write', 'evidence.record']);
   });
 
   it('migration v4 upgrades an existing database without touching legacy IDs', async () => {

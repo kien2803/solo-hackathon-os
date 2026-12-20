@@ -147,3 +147,33 @@ export interface ProviderInfo {
   demo: boolean;
   model: string | null;
 }
+
+// ── Evidence register (M7) ─────────────────────────────────────────────────
+// First-class records backing every claim the proposal makes. Agents record
+// entries as `unverified`; only a human can mark `verified` (and only with a
+// source). Wrong entries are `refuted`, never deleted — the register is an
+// audit trail, not a scratchpad.
+
+export type EvidenceKind = 'claim' | 'observation' | 'benchmark' | 'demo_assertion';
+export type EvidenceStatus = 'unverified' | 'verified' | 'refuted' | 'unknown';
+
+export const EVIDENCE_KINDS: readonly EvidenceKind[] = [
+  'claim', 'observation', 'benchmark', 'demo_assertion',
+] as const;
+
+export const EVIDENCE_STATUSES: readonly EvidenceStatus[] = [
+  'unverified', 'verified', 'refuted', 'unknown',
+] as const;
+
+export interface EvidenceItem {
+  id: string;
+  projectId: string;
+  kind: EvidenceKind;
+  statement: string;
+  source: string;
+  status: EvidenceStatus;
+  notes: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}

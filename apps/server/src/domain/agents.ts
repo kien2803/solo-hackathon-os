@@ -33,37 +33,37 @@ const SEED_AGENTS: Omit<Agent, 'status' | 'currentTaskId' | 'createdAt'>[] = [
   {
     id: 'research', name: 'Product Strategist', role: 'Product Strategy',
     description: 'Defines users, pain, current workflow, alternatives, willingness-to-pay hypotheses, validation plan. Delivers research/problem-brief.md.',
-    capabilities: ['workspace.read', 'artifact.write'],
+    capabilities: ['workspace.read', 'artifact.write', 'evidence.record'],
     model: null,
   },
   {
     id: 'innovator', name: 'Innovation Researcher', role: 'Innovation Research',
     description: 'Explores solution concepts, meaningful differentiation, AI necessity, organizer API fit, risks. Delivers innovation/solution-concept.md.',
-    capabilities: ['workspace.read', 'artifact.write'],
+    capabilities: ['workspace.read', 'artifact.write', 'evidence.record'],
     model: null,
   },
   {
     id: 'architect', name: 'Solution Architect', role: 'Solution Architecture',
     description: 'Defines system boundaries, components, data flow, API contracts, evaluation, privacy, failure handling. Delivers architecture/solution-architecture.md.',
-    capabilities: ['workspace.read', 'artifact.write'],
+    capabilities: ['workspace.read', 'artifact.write', 'evidence.record'],
     model: null,
   },
   {
     id: 'builder', name: 'MVP Builder', role: 'MVP Planning',
     description: 'Turns approved design into an MVP backlog, acceptance criteria, build sequence, and coding-agent prompts. Delivers implementation/mvp-build-plan.md.',
-    capabilities: ['workspace.read', 'artifact.write'],
+    capabilities: ['workspace.read', 'artifact.write', 'evidence.record'],
     model: null,
   },
   {
     id: 'evaluator', name: 'Critic / Jury Reviewer', role: 'Jury Review',
     description: 'Challenges assumptions, tests the proposal against the competition rubric, checks evidence and demo quality. Delivers testing/jury-review.md.',
-    capabilities: ['workspace.read', 'artifact.write'],
+    capabilities: ['workspace.read', 'artifact.write', 'evidence.record'],
     model: null,
   },
   {
     id: 'debugger', name: 'Debugger', role: 'Failure Analysis',
     description: 'On-demand root-cause analysis of actual failures with reproducible evidence. Delivers testing/failure-analysis.md.',
-    capabilities: ['workspace.read', 'artifact.write'],
+    capabilities: ['workspace.read', 'artifact.write', 'evidence.record'],
     model: null,
   },
 ];

@@ -2,16 +2,37 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-20 (end of M6)
+> Last updated: 2026-12-20 (end of M7)
 
 ## Where we are
 
 **M1 — Core Workspace ✅** · **M2 — Agent Runtime ✅** · **M3 — First Agent Team ✅**
 **M4 — Quality System ✅** · **M5 — Dreamer Workflow Foundation ✅** ·
-**M6 — Orchestrator & Progress View: DONE ✅**
+**M6 — Orchestrator & Progress View ✅** · **M7 — Evidence & Readiness: DONE ✅**
 
-Verified working: 51 tests green (9 `shared` + 42 `server`), typecheck + build
+Verified working: 59 tests green (9 `shared` + 50 `server`), typecheck + build
 clean.
+
+**M7 adds the evidence register + submission readiness:**
+
+- `evidence` table (migration v5) + `domain/evidence.ts` — kinds
+  `claim|observation|benchmark|demo_assertion`, statuses
+  `unverified|verified|refuted|unknown`. `verified` requires a source;
+  non-human actors can only record `unverified`/`unknown`. No DELETE —
+  refuted entries stay as audit trail.
+- `GET/POST /api/projects/:id/evidence`, `PATCH /api/evidence/:id`;
+  `evidence.record` agent tool (producers got the capability in v5) — a run
+  can log claims but they land unverified; humans verify.
+- `domain/readiness.ts` + `POST /api/projects/:id/readiness-report` —
+  rubric over the five mandated deliverables + evidence coverage + open
+  approvals + unfinished tasks → `ready|needs_work|not_ready`; versions
+  `submission/readiness-report.md` and `submission/demo-checklist.md`
+  (fallback plan names every unverified `demo_assertion`).
+- Progress report gains an evidence snapshot; unverified/unknown records
+  appear under "Unknowns / honesty notes" — DoD: every claim in reports
+  traces to an evidence id or is labelled.
+- UI: new Evidence page (record, filter, verify-with-source, refute);
+  "✓ Readiness" on Task Board.
 
 **M6 adds orchestrator-proposed plans + deterministic progress reports:**
 
@@ -66,22 +87,22 @@ M5 (commit `d97f2f6`) implements the Dreamer upgrade pack
 - **UI** — "✦ Start Dreamer workflow" + Demo Mode badge on Task Board;
   per-role deliverable shown on Agent Team cards.
 
-## What's next — M7: Evidence & submission readiness
+## What's next — M8: Production hardening (only if the workflow proves useful)
 
 Ordered checklist (see `docs/milestones.md`):
 
-- [ ] Evidence register for claims/observations/benchmarks/demo assertions
-      (M5's honesty rules need a first-class entity, not just prompts).
-- [ ] Rubric-based readiness report; demo checklist + fallback plan.
-- [ ] **DoD:** every claim in the progress/readiness reports traces to an
-      evidence record or is labelled `unknown`.
+- [ ] Provider config polish, request observability, rate limits, error UX.
+- [ ] Code-editing integration ONLY with explicit scoped permissions,
+      diffs, tests, human approval — no shell access as a shortcut.
+- [ ] **DoD:** the workflow is genuinely useful on a real hackathon
+      first — then harden.
 
 ## How to resume
 
 ```bash
 cd "solo-hackathon-os"
 npm install            # if needed
-npm test               # expect 51 green
+npm test               # expect 59 green
 npm run dev:server     # API → http://127.0.0.1:3210
 npm run dev:web        # UI  → http://localhost:5173
 ```
@@ -98,11 +119,13 @@ To use a real LLM: set `SHOS_LLM_BASE_URL` (e.g. `https://api.openai.com/v1`),
 | Domain services (+ RunService) | `apps/server/src/domain/*.ts` |
 | Agent roster (seed) | `apps/server/src/domain/agents.ts` |
 | Wiring | `apps/server/src/services.ts` |
-| DB schema + migrations (v4: Dreamer roster) | `apps/server/src/db/database.ts` |
+| DB schema + migrations (v4: roster, v5: evidence) | `apps/server/src/db/database.ts` |
 | Agent runtime | `apps/server/src/runtime/` |
 | Role prompts + output paths | `apps/server/src/runtime/prompts.ts` |
 | Plan proposal validation | `apps/server/src/runtime/plan.ts` |
 | Progress report builder | `apps/server/src/domain/progress.ts` |
+| Evidence register | `apps/server/src/domain/evidence.ts` |
+| Readiness rubric + demo checklist | `apps/server/src/domain/readiness.ts` |
 | Workspace boundary (+ templates) | `apps/server/src/workspace/workspace.ts` |
 | Dreamer kickoff + run-next + decompose + progress-report | `apps/server/src/routes/runtime.ts` |
 | API routes | `apps/server/src/routes/*.ts` |

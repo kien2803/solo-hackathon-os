@@ -1,4 +1,5 @@
 import { DomainError } from '../domain/errors.js';
+import type { EvidenceService } from '../domain/evidence.js';
 import type { Agent } from '@shos/shared';
 import type { RunnerDeps } from './engine.js';
 import type { ToolDefinition } from './providers/types.js';
@@ -95,6 +96,42 @@ const TOOLS: ToolSpec[] = [
           );
       ctx.onArtifactWritten();
       return { ok: true, data: { artifactId: artifact.id, version: artifact.version } };
+    },
+  },
+  {
+    // Agents assert, humans verify — a run can log a claim/observation/
+    // benchmark/demo_assertion but it lands as `unverified` (or `unknown`).
+    requiredCapability: 'evidence.record',
+    def: {
+      name: 'evidence.record',
+      description:
+        'Record a claim, observation, benchmark result, or demo assertion in the project evidence register. It is stored unverified — a human verifies it later.',
+      parameters: {
+        type: 'object',
+        properties: {
+          kind: {
+            type: 'string',
+            description: 'claim | observation | benchmark | demo_assertion',
+          },
+          statement: { type: 'string', description: 'the claim being made' },
+          source: { type: 'string', description: 'where it came from (url, interview, test run)' },
+          status: { type: 'string', description: 'unverified (default) | unknown' },
+          notes: { type: 'string', description: 'extra context' },
+        },
+        required: ['kind', 'statement'],
+      },
+    },
+    run: (ctx, args) => {
+      const kind = strArg(args, 'kind') as Parameters<EvidenceService['create']>[0]['kind'];
+      const statement = strArg(args, 'statement');
+      const source = typeof args.source === 'string' ? args.source : '';
+      const notes = typeof args.notes === 'string' ? args.notes : '';
+      const status = args.status === 'unknown' ? 'unknown' as const : 'unverified' as const;
+      const item = ctx.services.evidence.create(
+        { projectId: ctx.projectId, kind, statement, source, status, notes },
+        `agent:${ctx.agent.id}`,
+      );
+      return { ok: true, data: { evidenceId: item.id, status: item.status } };
     },
   },
 ];

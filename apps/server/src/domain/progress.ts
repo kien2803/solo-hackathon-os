@@ -1,5 +1,5 @@
 import type {
-  AgentRun, AgentTask, ApprovalRequest, Artifact, Project,
+  AgentRun, AgentTask, ApprovalRequest, Artifact, EvidenceItem, Project,
 } from '@shos/shared';
 
 // Deterministic progress report — built from real tasks, approvals,
@@ -13,6 +13,7 @@ export interface ProgressReportInput {
   approvals: ApprovalRequest[];
   artifacts: Artifact[];
   runs: AgentRun[];
+  evidence: EvidenceItem[];
   demo: boolean;
 }
 
@@ -21,7 +22,7 @@ const ORDER: AgentTask['status'][] = [
 ];
 
 export function buildProgressReport(input: ProgressReportInput): string {
-  const { project, tasks, approvals, artifacts, runs, demo } = input;
+  const { project, tasks, approvals, artifacts, runs, evidence, demo } = input;
   const byId = new Map(tasks.map(t => [t.id, t]));
   const count = (s: AgentTask['status']) => tasks.filter(t => t.status === s).length;
   const pendingApprovals = approvals.filter(a => a.status === 'pending');
@@ -49,6 +50,10 @@ export function buildProgressReport(input: ProgressReportInput): string {
     `- Pending approvals: ${pendingApprovals.length}`,
     `- Artifacts: ${artifacts.length}`,
     `- Agent runs: ${runs.length} (${runs.filter(r => r.status === 'completed').length} completed, ${failedRuns.length} failed/timeout)`,
+    `- Evidence: ${evidence.length} record(s) — ` +
+      `verified ${evidence.filter(e => e.status === 'verified').length}, ` +
+      `unverified/unknown ${evidence.filter(e => e.status === 'unverified' || e.status === 'unknown').length}, ` +
+      `refuted ${evidence.filter(e => e.status === 'refuted').length}`,
     ``,
     `## Tasks`,
     ``,
@@ -94,11 +99,15 @@ export function buildProgressReport(input: ProgressReportInput): string {
   }
 
   lines.push('## Unknowns / honesty notes', '');
-  if (noCriteria.length === 0 && !demo) {
+  const openEvidence = evidence.filter(e => e.status === 'unverified' || e.status === 'unknown');
+  if (noCriteria.length === 0 && !demo && openEvidence.length === 0) {
     lines.push('_None recorded._', '');
   } else {
     for (const t of noCriteria) {
       lines.push(`- Task "${t.title}" has no acceptance criteria — done-ness is undefined.`);
+    }
+    for (const e of openEvidence) {
+      lines.push(`- Evidence ${e.id} (${e.kind}) is ${e.status}: "${e.statement}"`);
     }
     if (demo) {
       lines.push('- Provider is Demo Mode: agent artifacts are placeholders, not real research, design, or review evidence.');

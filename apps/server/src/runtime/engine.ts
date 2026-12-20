@@ -6,6 +6,7 @@ import type { ArtifactManager } from '../domain/artifacts.js';
 import type { ProjectService } from '../domain/projects.js';
 import type { RunService } from '../domain/runs.js';
 import type { TaskService } from '../domain/tasks.js';
+import type { EvidenceService } from '../domain/evidence.js';
 import type { WorkspaceManager } from '../workspace/workspace.js';
 import { executeTool, toolDefinitionsFor } from './tools.js';
 import type { ToolResult } from './tools.js';
@@ -19,6 +20,7 @@ export interface RunnerDeps {
   projects: ProjectService;
   tasks: TaskService;
   artifacts: ArtifactManager;
+  evidence: EvidenceService;
   runs: RunService;
   workspace: WorkspaceManager;
 }

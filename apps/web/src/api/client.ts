@@ -1,6 +1,7 @@
 import type {
   Project, AgentTask, Agent, Artifact, ActivityEvent,
   ApprovalRequest, WorkspaceFile, TaskStatus, AgentRun, ProviderInfo, TraceStep,
+  EvidenceItem, EvidenceKind, EvidenceStatus,
 } from '@shos/shared';
 
 export class ApiError extends Error {
@@ -91,4 +92,25 @@ export const api = {
     ),
   generateProgressReport: (projectId: string) =>
     post<{ artifact: Artifact; report: string }>(`/api/projects/${projectId}/progress-report`),
+  generateReadinessReport: (projectId: string) =>
+    post<{
+      verdict: 'ready' | 'needs_work' | 'not_ready';
+      checks: { id: string; label: string; status: string; detail: string }[];
+      report: Artifact; checklist: Artifact;
+    }>(`/api/projects/${projectId}/readiness-report`),
+
+  // evidence register (M7)
+  listEvidence: (projectId: string, filter?: { kind?: EvidenceKind; status?: EvidenceStatus }) => {
+    const q = new URLSearchParams();
+    if (filter?.kind) q.set('kind', filter.kind);
+    if (filter?.status) q.set('status', filter.status);
+    const qs = q.toString();
+    return get<EvidenceItem[]>(`/api/projects/${projectId}/evidence${qs ? `?${qs}` : ''}`);
+  },
+  createEvidence: (projectId: string, input: {
+    kind: EvidenceKind; statement: string; source?: string; status?: EvidenceStatus; notes?: string;
+  }) => post<EvidenceItem>(`/api/projects/${projectId}/evidence`, input),
+  updateEvidence: (id: string, changes: {
+    kind?: EvidenceKind; statement?: string; source?: string; status?: EvidenceStatus; notes?: string;
+  }) => patch<EvidenceItem>(`/api/evidence/${id}`, changes),
 };

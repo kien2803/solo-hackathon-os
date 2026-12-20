@@ -128,8 +128,9 @@ PUT       /api/artifacts/:id/content         PATCH      /api/artifacts/:id
 GET       /api/artifacts/:id/versions
 POST      /api/approvals/:id/decide          GET        /api/health
 
-# Runtime (M2–M6)
-GET       /api/runtime/provider              POST       /api/tasks/:id/run
+# Runtime (M2–M8)
+GET       /api/runtime/provider              POST       /api/runtime/provider/check
+POST      /api/tasks/:id/run
 GET       /api/tasks/:id/runs                GET        /api/projects/:id/runs
 GET       /api/runs/:id                      POST       /api/runs/:id/escalate
 POST      /api/tasks/:id/evaluate            POST       /api/projects/:id/scaffold

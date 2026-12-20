@@ -148,6 +148,16 @@ export interface ProviderInfo {
   model: string | null;
 }
 
+export interface ProviderCheckResult {
+  ok: boolean;
+  /** True when the check was skipped because no real LLM is configured. */
+  demo: boolean;
+  provider: string;
+  model: string | null;
+  latencyMs: number | null;
+  message: string;
+}
+
 // ── Evidence register (M7) ─────────────────────────────────────────────────
 // First-class records backing every claim the proposal makes. Agents record
 // entries as `unverified`; only a human can mark `verified` (and only with a

@@ -6,7 +6,7 @@ agents (Product Strategist, Innovation Researcher, Solution Architect, MVP
 Builder, Critic / Jury Reviewer, Debugger) produce **verifiable artifacts** in
 a shared workspace under human control.
 
-## Status: Milestone 7 — Evidence & Submission Readiness ✅
+## Status: Milestone 8 in progress — Provider Preflight ✅
 
 Working today:
 
@@ -44,12 +44,17 @@ Working today:
   evidence coverage and open decisions; versions
   `submission/readiness-report.md` + `submission/demo-checklist.md` with a
   fallback plan naming every unverified demo assertion
+- **`POST /api/runtime/provider/check`** — provider preflight: one fixed,
+  minimal request → `ok` + latency. Demo Mode is reported as *not tested*
+  (never a success), upstream error bodies are masked server-side, and
+  credentials are never returned. Agent Team → "Test provider connection"
 - Artifact registry: real workspace files + `artifact_versions` history
 - Append-only event log → per-project and per-task Activity feeds
 - Dark "engineering command center" UI: Dashboard, Task Board, Agent Team,
   Workspace browser, Evidence, Approvals, Activity
 
-Not yet: production hardening (M8).
+Not yet: the rest of production hardening (observability, rate limits,
+code-editing integration).
 
 ## How it works
 

@@ -1,6 +1,6 @@
 import type {
   Project, AgentTask, Agent, Artifact, ActivityEvent,
-  ApprovalRequest, WorkspaceFile, TaskStatus, AgentRun, ProviderInfo, TraceStep,
+  ApprovalRequest, WorkspaceFile, TaskStatus, AgentRun, ProviderInfo, ProviderCheckResult, TraceStep,
   EvidenceItem, EvidenceKind, EvidenceStatus,
 } from '@shos/shared';
 
@@ -73,6 +73,7 @@ export const api = {
 
   // agent runtime (M2)
   providerInfo: () => get<ProviderInfo>('/api/runtime/provider'),
+  testProvider: () => post<ProviderCheckResult>('/api/runtime/provider/check'),
   runTask: (id: string) => post<AgentRun>(`/api/tasks/${id}/run`),
   taskRuns: (id: string) => get<AgentRun[]>(`/api/tasks/${id}/runs`),
   projectRuns: (projectId: string) => get<AgentRun[]>(`/api/projects/${projectId}/runs`),

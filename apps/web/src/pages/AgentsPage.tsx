@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../store/useApp';
 import { api } from '../api/client';
-import type { ProviderInfo } from '@shos/shared';
+import type { ProviderInfo, ProviderCheckResult } from '@shos/shared';
 
 // Primary deliverable each Dreamer role is accountable for.
 const DELIVERABLE: Record<string, string> = {
@@ -17,12 +17,30 @@ const DELIVERABLE: Record<string, string> = {
 export default function AgentsPage() {
   const { agents, tasks, refreshProject } = useApp();
   const [provider, setProvider] = useState<ProviderInfo | null>(null);
+  const [providerCheck, setProviderCheck] = useState<ProviderCheckResult | null>(null);
+  const [testingProvider, setTestingProvider] = useState(false);
 
   useEffect(() => {
     api.providerInfo().then(setProvider).catch(() => {});
   }, []);
   const taskTitle = (id: string | null) =>
     id ? tasks.find(t => t.id === id)?.title ?? id : null;
+
+  const testProvider = async () => {
+    setTestingProvider(true);
+    setProviderCheck(null);
+    try {
+      setProviderCheck(await api.testProvider());
+    } catch (e) {
+      setProviderCheck({
+        ok: false, demo: false, provider: provider?.name ?? 'unknown',
+        model: provider?.model ?? null, latencyMs: null,
+        message: (e as Error).message || 'The provider check request failed.',
+      });
+    } finally {
+      setTestingProvider(false);
+    }
+  };
 
   const setStatus = async (id: string, status: 'idle' | 'paused') => {
     await api.updateAgent(id, { status });
@@ -39,9 +57,29 @@ export default function AgentsPage() {
       </p>
       {provider && (
         <div className="card" style={{ marginBottom: 16 }}>
-          {provider.demo
-            ? <span className="badge demo">DEMO MODE — no real LLM (set SHOS_LLM_* env vars)</span>
-            : <span className="badge">LLM: {provider.model ?? provider.name}</span>}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            {provider.demo
+              ? <span className="badge demo">DEMO MODE — no real LLM</span>
+              : <span className="badge">LLM: {provider.model ?? provider.name}</span>}
+            <span className="grow" />
+            <button onClick={testProvider} disabled={testingProvider}>
+              {testingProvider ? 'Testing provider…' : 'Test provider connection'}
+            </button>
+          </div>
+          <p className="dim" style={{ fontSize: 12, margin: '10px 0 0' }}>
+            The check sends one fixed, minimal request. Credentials remain on the server and are never returned to this page.
+          </p>
+          {providerCheck && (
+            <div style={{ marginTop: 10, fontSize: 13 }}>
+              <span className={`badge ${providerCheck.ok ? 'approved' : providerCheck.demo ? 'demo' : 'error'}`}>
+                {providerCheck.ok ? 'CONNECTED' : providerCheck.demo ? 'DEMO — NOT TESTED' : 'NOT CONNECTED'}
+              </span>
+              {' '}{providerCheck.message}
+              {providerCheck.latencyMs !== null && (
+                <span className="dim">{' '}· {providerCheck.latencyMs} ms</span>
+              )}
+            </div>
+          )}
         </div>
       )}
 

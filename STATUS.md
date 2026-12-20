@@ -2,16 +2,32 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-20 (end of M7)
+> Last updated: 2026-12-20 (M8a — Provider Preflight)
 
 ## Where we are
 
 **M1 — Core Workspace ✅** · **M2 — Agent Runtime ✅** · **M3 — First Agent Team ✅**
 **M4 — Quality System ✅** · **M5 — Dreamer Workflow Foundation ✅** ·
-**M6 — Orchestrator & Progress View ✅** · **M7 — Evidence & Readiness: DONE ✅**
+**M6 — Orchestrator & Progress View ✅** · **M7 — Evidence & Readiness ✅** ·
+**M8 — Provider Preflight ✅** (rest of M8 pending)
 
-Verified working: 59 tests green (9 `shared` + 50 `server`), typecheck + build
+Verified working: 64 tests green (9 `shared` + 55 `server`), typecheck + build
 clean.
+
+**M8a adds provider preflight** (the `m8-provider-preflight` patch pack):
+
+- `POST /api/runtime/provider/check` — one fixed, tool-free request
+  (`Reply with exactly: SHOS_PROVIDER_OK`, temperature 0) →
+  `{ ok, demo, provider, model, latencyMs, message }`.
+- Demo Mode reports `demo: true, ok: false` — "not tested", never a
+  success. Upstream error bodies are masked (`catch` returns a generic
+  message — request/account details stay server-side). A single-flight
+  lock rejects concurrent checks (`PROVIDER_CHECK_ACTIVE` 409).
+- `ProviderCheckResult` shared type; UI: "Test provider connection" on
+  the Agent Team provider card → `CONNECTED | DEMO — NOT TESTED |
+  NOT CONNECTED` badge + latency.
+- `src/runtime/provider.test.ts` covers demo-skip, the exact fixed
+  request, and error masking (no upstream detail leaks).
 
 **M7 adds the evidence register + submission readiness:**
 
@@ -91,6 +107,7 @@ M5 (commit `d97f2f6`) implements the Dreamer upgrade pack
 
 Ordered checklist (see `docs/milestones.md`):
 
+- [x] Provider preflight — done (see above).
 - [ ] Provider config polish, request observability, rate limits, error UX.
 - [ ] Code-editing integration ONLY with explicit scoped permissions,
       diffs, tests, human approval — no shell access as a shortcut.
@@ -102,7 +119,7 @@ Ordered checklist (see `docs/milestones.md`):
 ```bash
 cd "solo-hackathon-os"
 npm install            # if needed
-npm test               # expect 59 green
+npm test               # expect 64 green
 npm run dev:server     # API → http://127.0.0.1:3210
 npm run dev:web        # UI  → http://localhost:5173
 ```
@@ -127,6 +144,7 @@ To use a real LLM: set `SHOS_LLM_BASE_URL` (e.g. `https://api.openai.com/v1`),
 | Evidence register | `apps/server/src/domain/evidence.ts` |
 | Readiness rubric + demo checklist | `apps/server/src/domain/readiness.ts` |
 | Workspace boundary (+ templates) | `apps/server/src/workspace/workspace.ts` |
+| Provider preflight | `apps/server/src/routes/runtime.ts` (`/provider/check`) |
 | Dreamer kickoff + run-next + decompose + progress-report | `apps/server/src/routes/runtime.ts` |
 | API routes | `apps/server/src/routes/*.ts` |
 | UI store/API client | `apps/web/src/store/useApp.ts`, `src/api/client.ts` |

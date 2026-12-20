@@ -151,9 +151,18 @@ versioning, demo-checklist fallback naming, progress-report integration.
 
 ## M8 — Production hardening
 
-- Provider config, request observability, rate limits, error UX.
-- Code-editing integration only with explicit scoped permissions, diffs,
-  tests, human approval. No shell access as a shortcut.
+- [x] **Provider preflight** — `POST /api/runtime/provider/check` sends one
+  fixed, tool-free request (`Reply with exactly: SHOS_PROVIDER_OK`,
+  temperature 0) and reports `ok + latencyMs`. Demo Mode is reported as
+  *not tested* (`demo: true`), never as a success; upstream error bodies
+  are masked server-side; a single-flight lock rejects concurrent checks
+  (`PROVIDER_CHECK_ACTIVE` 409). UI: "Test provider connection" on Agent
+  Team → `CONNECTED | DEMO — NOT TESTED | NOT CONNECTED` + latency.
+  Covered by `src/runtime/provider.test.ts` (demo skip, fixed-request +
+  latency, error masking — no upstream detail in the response).
+- [ ] Provider config, request observability, rate limits, error UX.
+- [ ] Code-editing integration only with explicit scoped permissions,
+  diffs, tests, human approval. No shell access as a shortcut.
 
 ## Technical risks
 

@@ -5,6 +5,7 @@ import { notFound, DomainError } from './errors.js';
 import type { EventLog } from './event-log.js';
 import type { TaskService } from './tasks.js';
 import type { ProposedTask } from '../runtime/plan.js';
+import { parseJson } from '../db/database.js';
 
 interface ApprovalRow {
   id: string; project_id: string; task_id: string | null; type: string;
@@ -84,6 +85,16 @@ export class ApprovalManager {
   // when the human approves.
   requestPlanProposal(projectId: string, goal: string, tasks: ProposedTask[],
     requestedBy: string, demo: boolean): ApprovalRequest {
+    // Idempotent per pending goal: a second decompose for the same goal
+    // returns the existing proposal instead of queueing a duplicate that
+    // would materialize the same graph twice.
+    const pending = this.db.prepare(`
+      SELECT id, payload FROM approvals
+      WHERE project_id = ? AND type = 'plan_proposal' AND status = 'pending'
+    `).all(projectId) as { id: string; payload: string }[];
+    const dup = pending.find(r => parseJson<{ goal?: string }>(r.payload, {}).goal === goal);
+    if (dup) return this.get(dup.id);
+
     const lines = tasks.map((t, i) =>
       `${i + 1}. ${t.title} → ${t.agent}` +
       (t.dependencies.length ? ` (after ${t.dependencies.map(d => d + 1).join(', ')})` : ''));

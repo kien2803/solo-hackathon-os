@@ -83,6 +83,10 @@ export function parsePlanProposal(content: string, agents: Agent[], goal: string
 
 function validatePlan(raw: unknown, agents: Agent[], goal: string): PlanProposal {
   const known = new Set(agents.map(a => a.id));
+  // The prompt tells the model to route human-only work to "human" — that
+  // must validate, or a compliant model gets BAD_PLAN. Human-assigned
+  // tasks can't be run by the engine; they wait for the Human Lead.
+  known.add('human');
   const obj = raw as { tasks?: unknown };
   if (!obj || typeof obj !== 'object' || !Array.isArray(obj.tasks)) {
     throw badPlan('"tasks" array missing');

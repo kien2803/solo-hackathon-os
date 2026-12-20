@@ -219,14 +219,19 @@ describe('full Dreamer chain in demo mode', () => {
 });
 
 describe('tool allowlist', () => {
-  it('exposes only the three typed tools — no shell/eval/exec', () => {
+  it('exposes only the four typed tools — no shell/eval/exec', () => {
     const agent = {
       id: 'x', name: 'x', role: 'x', description: '',
-      capabilities: ['workspace.read', 'artifact.write', 'code.edit', 'test.run',
+      capabilities: ['workspace.read', 'artifact.write', 'evidence.record', 'code.edit', 'test.run',
         'logs.read', 'task.decompose', 'task.assign', 'review.verify', 'shell.exec', 'eval'],
       model: null, status: 'idle', currentTaskId: null, createdAt: '',
     } as Agent;
     expect(toolDefinitionsFor(agent).map(t => t.name)).toEqual([
+      'workspace.list_files', 'workspace.read_file', 'artifact.write', 'evidence.record',
+    ]);
+    // Without the capability the tool is hidden entirely.
+    const noEvidence = { ...agent, capabilities: ['workspace.read', 'artifact.write'] };
+    expect(toolDefinitionsFor(noEvidence).map(t => t.name)).toEqual([
       'workspace.list_files', 'workspace.read_file', 'artifact.write',
     ]);
   });

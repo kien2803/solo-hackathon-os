@@ -93,6 +93,38 @@ describe('POST /api/projects/:id/decompose', () => {
     expect(tasks[0].description).toContain('proposed by orchestrator');
   });
 
+  it('is idempotent for a pending proposal on the same goal', async () => {
+    const p = await createProject('same goal');
+    const first = (await call('POST', `/api/projects/${p.id}/decompose`, { goal: 'same goal' })).body;
+    const second = (await call('POST', `/api/projects/${p.id}/decompose`, { goal: 'same goal' })).body;
+    expect(second.approval.id).toBe(first.approval.id);
+    // Only one pending plan_proposal exists — approving it can't double-materialize.
+    const approvals = (await call('GET', `/api/projects/${p.id}/approvals?status=pending`)).body as
+      ApprovalRequest[];
+    expect(approvals.filter(a => a.type === 'plan_proposal')).toHaveLength(1);
+    // A different goal still gets its own proposal.
+    const other = (await call('POST', `/api/projects/${p.id}/decompose`, { goal: 'other goal' })).body;
+    expect(other.approval.id).not.toBe(first.approval.id);
+  });
+
+  it('accepts a task routed to "human" — the prompt instructs that', async () => {
+    useDemo = false;
+    await app.close();
+    app = buildApp(dir, { baseUrl: null, apiKey: null, model: null }, provider);
+    await app.ready();
+    provider.next = JSON.stringify({ tasks: [
+      { title: 'Get organizer API key', agent: 'human', dependencies: [], acceptanceCriteria: ['key in hand'] },
+      { title: 'Research problem', agent: 'research', dependencies: [], acceptanceCriteria: ['brief exists'] },
+    ] });
+    const p = await createProject();
+    const res = await call('POST', `/api/projects/${p.id}/decompose`, {});
+    expect(res.status).toBe(201);
+    const { approval } = res.body;
+    await call('POST', `/api/approvals/${approval.id}/decide`, { decision: 'approved' });
+    const tasks = (await call('GET', `/api/projects/${p.id}/tasks`)).body as AgentTask[];
+    expect(tasks[0].assignedAgent).toBe('human');
+  });
+
   it('does not create tasks when the proposal is rejected', async () => {
     const p = await createProject();
     const { approval } = (await call('POST', `/api/projects/${p.id}/decompose`, {})).body;

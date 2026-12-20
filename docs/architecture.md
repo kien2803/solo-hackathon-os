@@ -147,10 +147,13 @@ idempotent on a `[dreamer:*]` marker stored in task descriptions.
 `completed` — `NO_READY_TASK` (409) when the approval gate blocks progress.
 
 `decompose { goal? }` asks the Orchestrator for a task graph: the provider's
-JSON plan is validated in `runtime/plan.ts` (known agent IDs, backward-only
-dependency indices, acyclicity, ≥1 acceptance criterion, ≤ 10 tasks) —
-invalid output → `BAD_PLAN` (400) with no side effects. A valid plan is
-stored as a `plan_proposal` approval carrying the task list in its payload;
+JSON plan is validated in `runtime/plan.ts` (roster agent IDs plus `human`
+for Human-Lead-only work, backward-only dependency indices, acyclicity,
+≥1 acceptance criterion, ≤ 10 tasks) — invalid output → `BAD_PLAN` (400)
+with no side effects. Re-decomposing a goal that already has a pending
+proposal returns the existing approval instead of queueing a duplicate.
+A valid plan is stored as a `plan_proposal` approval carrying the task list
+in its payload;
 `decide('approved')` materializes the graph (index deps mapped to real IDs,
 `plan.proposed` / `plan.executed` events; a partial failure appends
 `plan.execute_failed` while the human's decision stands). Plans never

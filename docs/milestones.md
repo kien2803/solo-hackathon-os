@@ -95,9 +95,11 @@ tool allowlist containing no shell/eval/exec.
 ## M6 — Orchestrator and progress view ✅ done
 
 - `POST /api/projects/:id/decompose` — the Orchestrator proposes a task
-  graph via the LLM provider; `runtime/plan.ts` validates it (agent IDs,
-  backward dependency indices, acyclicity, criteria, ≤ 10 tasks) →
-  `BAD_PLAN` with zero side effects on any violation.
+  graph via the LLM provider; `runtime/plan.ts` validates it (roster agent
+  IDs plus `human` for Human-Lead-only work, backward dependency indices,
+  acyclicity, criteria, ≤ 10 tasks) → `BAD_PLAN` with zero side effects on
+  any violation. Idempotent: re-decomposing a goal with a pending proposal
+  returns the existing approval.
 - Valid plans become `plan_proposal` approvals (risk `medium`, full task
   list in payload, DEMO warning in demo mode). `decide('approved')`
   materializes the graph — index deps mapped to real task IDs,

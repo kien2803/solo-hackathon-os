@@ -85,4 +85,10 @@ export const api = {
       `/api/projects/${projectId}/dreamer-kickoff`, goal ? { goal } : {},
     ),
   runNextTask: (projectId: string) => post<AgentRun>(`/api/projects/${projectId}/run-next`),
+  decomposeGoal: (projectId: string, goal?: string) =>
+    post<{ approval: ApprovalRequest; plan: { goal: string; tasks: unknown[] } }>(
+      `/api/projects/${projectId}/decompose`, goal ? { goal } : {},
+    ),
+  generateProgressReport: (projectId: string) =>
+    post<{ artifact: Artifact; report: string }>(`/api/projects/${projectId}/progress-report`),
 };

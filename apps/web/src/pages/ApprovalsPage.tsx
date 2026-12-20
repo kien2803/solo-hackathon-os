@@ -52,7 +52,9 @@ export default function ApprovalsPage() {
             )}
             {a.status === 'pending' ? (
               <div style={{ display: 'flex', gap: 8 }}>
-                <button className="primary" onClick={() => decide(a.id, 'approved')}>Approve → completed</button>
+                <button className="primary" onClick={() => decide(a.id, 'approved')}>
+                  {a.type === 'task_review' ? 'Approve → completed' : 'Approve'}
+                </button>
                 <button onClick={() => decide(a.id, 'changes_requested')}>Request changes</button>
                 <button className="danger" onClick={() => decide(a.id, 'rejected')}>Reject</button>
               </div>

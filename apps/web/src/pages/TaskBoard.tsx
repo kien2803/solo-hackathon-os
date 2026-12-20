@@ -54,6 +54,53 @@ export default function TaskBoard() {
     }
   };
 
+  const proposePlan = async () => {
+    if (!project) return;
+    setKickingOff(true);
+    setKickoffNote(null);
+    try {
+      const res = await api.decomposeGoal(project.id);
+      setKickoffNote(
+        `Orchestrator proposed ${res.plan.tasks.length} task(s) — approve or reject in the Approval Center.`,
+      );
+      await refreshProject();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setKickingOff(false);
+    }
+  };
+
+  const runNext = async () => {
+    if (!project) return;
+    setKickingOff(true);
+    setKickoffNote(null);
+    try {
+      const run = await api.runNextTask(project.id);
+      setKickoffNote(`Ran next ready task — run ${run.status}, ${run.artifactsWritten} artifact(s).`);
+      await refreshProject();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setKickingOff(false);
+    }
+  };
+
+  const progressReport = async () => {
+    if (!project) return;
+    setKickingOff(true);
+    setKickoffNote(null);
+    try {
+      const res = await api.generateProgressReport(project.id);
+      setKickoffNote(`Progress report written to ${res.artifact.path} (v${res.artifact.version}).`);
+      await refreshProject();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setKickingOff(false);
+    }
+  };
+
   const visible = (t: AgentTask) =>
     showDone || !['completed', 'cancelled'].includes(t.status);
   const agentName = (id: string) =>
@@ -76,6 +123,15 @@ export default function TaskBoard() {
         </button>
         <button className="primary" onClick={kickoff} disabled={kickingOff || !project}>
           {kickingOff ? 'Starting…' : '✦ Start Dreamer workflow'}
+        </button>
+        <button onClick={proposePlan} disabled={kickingOff || !project}>
+          ◈ Propose plan
+        </button>
+        <button onClick={runNext} disabled={kickingOff || !project}>
+          ▶ Run next
+        </button>
+        <button onClick={progressReport} disabled={kickingOff || !project}>
+          ⟳ Progress report
         </button>
         <button className="primary" onClick={() => setOpen('new')}>+ New Task</button>
       </div>

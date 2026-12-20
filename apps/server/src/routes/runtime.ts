@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { AgentTask } from '@shos/shared';
 import { DomainError } from '../domain/errors.js';
 import type { Services } from '../services.js';
+import { buildDecomposeMessages, parsePlanProposal } from '../runtime/plan.js';
+import { buildProgressReport } from '../domain/progress.js';
 
 // M5 Dreamer workflow — the deterministic kickoff chain. `marker` is stored
 // inside each task description so a repeated kickoff can return the existing
@@ -176,6 +178,61 @@ export function registerRuntimeRoutes(app: FastifyInstance, s: Services): void {
     }
     reply.code(202);
     return s.runner.runTask(ready.id);
+  });
+
+  // M6: the Orchestrator proposes a task graph for a goal. The proposal is
+  // validated (agent ids, dependency indices, criteria, bounds) and stored
+  // as a plan_proposal approval — NO tasks exist until a human approves.
+  app.post('/api/projects/:id/decompose', {
+    schema: {
+      body: {
+        type: 'object',
+        properties: { goal: { type: 'string' } },
+        additionalProperties: false,
+      },
+    },
+  }, async (req, reply) => {
+    const projectId = (req.params as { id: string }).id;
+    const project = s.projects.get(projectId); // 404 if missing
+    const goal = (req.body as { goal?: string } | null)?.goal?.trim() || project.goal;
+    if (!goal) throw new DomainError('BAD_INPUT', 'a goal is required to decompose');
+
+    const agents = s.agents.list();
+    const resp = await s.provider.generate({
+      messages: buildDecomposeMessages(project, goal, agents),
+    });
+    const proposal = parsePlanProposal(resp.content, agents, goal);
+    const approval = s.approvals.requestPlanProposal(
+      projectId, goal, proposal.tasks, 'agent:orchestrator', s.provider.isDemo,
+    );
+    reply.code(201);
+    return { approval, plan: proposal };
+  });
+
+  // M6: deterministic progress report — computed from real tasks,
+  // approvals, artifacts and runs, then written/versioned as the
+  // Orchestrator's mandated artifact reports/progress-report.md.
+  app.post('/api/projects/:id/progress-report', async (req, reply) => {
+    const projectId = (req.params as { id: string }).id;
+    const project = s.projects.get(projectId); // 404 if missing
+    const report = buildProgressReport({
+      project,
+      tasks: s.tasks.list(projectId),
+      approvals: s.approvals.list(projectId),
+      artifacts: s.artifacts.list(projectId),
+      runs: s.runs.listForProject(projectId),
+      demo: s.provider.isDemo,
+    });
+    const existing = s.artifacts.list(projectId)
+      .find(a => a.path === 'reports/progress-report.md');
+    const artifact = existing
+      ? s.artifacts.updateContent(existing.id, report, 'agent:orchestrator', 'progress update')
+      : s.artifacts.create(
+          { projectId, path: 'reports/progress-report.md', name: 'Progress Report', content: report },
+          'agent:orchestrator',
+        );
+    reply.code(201);
+    return { artifact, report };
   });
 
   app.get('/api/runtime/provider', async () => ({

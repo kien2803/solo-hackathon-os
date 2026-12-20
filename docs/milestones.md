@@ -92,13 +92,32 @@ migration path, workspace skeleton, kickoff graph + idempotency + 404/400,
 run-next gating, critic receiving all four upstream artifacts, and the
 tool allowlist containing no shell/eval/exec.
 
-## M6 — Orchestrator and progress view
+## M6 — Orchestrator and progress view ✅ done
 
-- Orchestrator proposes a task graph (validated: agent IDs, deps, criteria,
-  cycles) → human approval → tasks created.
-- Progress report generated from real tasks/approvals/artifacts/runs into
-  `reports/progress-report.md`; blocked work and unknowns labelled.
-- `needs_approval` surfacing for high-risk orchestrator actions.
+- `POST /api/projects/:id/decompose` — the Orchestrator proposes a task
+  graph via the LLM provider; `runtime/plan.ts` validates it (agent IDs,
+  backward dependency indices, acyclicity, criteria, ≤ 10 tasks) →
+  `BAD_PLAN` with zero side effects on any violation.
+- Valid plans become `plan_proposal` approvals (risk `medium`, full task
+  list in payload, DEMO warning in demo mode). `decide('approved')`
+  materializes the graph — index deps mapped to real task IDs,
+  `plan.proposed`/`plan.executed` events, `plan.execute_failed` on partial
+  failure. Plans never auto-execute.
+- `POST /api/projects/:id/progress-report` — deterministic
+  `domain/progress.ts` aggregates tasks/approvals/artifacts/runs →
+  versioned `reports/progress-report.md`; blocked work names its unmet
+  dependencies, unknowns and Demo Mode are labelled.
+- `needs_approval` surfacing: the proposal itself IS the surfacing — every
+  orchestrator-proposed change sits in the Approval Center until a human
+  decides; `run-next` reports `NO_READY_TASK` while approvals block.
+- UI: "◈ Propose plan" / "▶ Run next" / "⟳ Progress report" on Task Board;
+  approval button labels distinguish `task_review` from other types.
+
+**Met** (2026-12-20): covered by `src/orchestrator.test.ts` — proposal →
+approval → materialization, rejection leaves zero tasks, malformed/unknown-
+agent/forward-dep/criteria-free plans all 400 `BAD_PLAN`, full e2e
+(decompose → approve → run-next × 3 → approve each → completed → progress
+report), and report versioning + blocked-work labelling.
 
 ## M7 — Evidence and submission readiness
 

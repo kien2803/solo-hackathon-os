@@ -28,13 +28,20 @@ Working today:
   jury review), idempotent on repeat calls
 - **`POST /api/projects/:id/run-next`** — runs the next task whose
   dependencies are all approved; `NO_READY_TASK` while the gate blocks
+- **`POST /api/projects/:id/decompose`** — the Orchestrator proposes a task
+  graph for a goal; the LLM output is validated (agent IDs, dependency
+  indices, acceptance criteria, acyclicity, bounds) and parked as a
+  `plan_proposal` approval — tasks materialize only on human approval
+- **`POST /api/projects/:id/progress-report`** — deterministic report built
+  from live tasks/approvals/artifacts/runs, versioned at
+  `reports/progress-report.md`; blocked work and unknowns are labelled
 - Artifact registry: real workspace files + `artifact_versions` history
 - Append-only event log → per-project and per-task Activity feeds
 - Dark "engineering command center" UI: Dashboard, Task Board, Agent Team,
   Workspace browser, Approvals, Activity
 
-Not yet: orchestrator-proposed task graphs + progress reports (M6), evidence
-register + submission readiness (M7), production hardening (M8).
+Not yet: evidence register + submission readiness (M7), production
+hardening (M8).
 
 ## Layout
 

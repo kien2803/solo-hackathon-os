@@ -4,6 +4,7 @@ import type { ApprovalRequest, AgentTask } from '@shos/shared';
 import { notFound, DomainError } from './errors.js';
 import type { EventLog } from './event-log.js';
 import type { TaskService } from './tasks.js';
+import type { ProposedTask } from '../runtime/plan.js';
 
 interface ApprovalRow {
   id: string; project_id: string; task_id: string | null; type: string;
@@ -78,6 +79,36 @@ export class ApprovalManager {
     return approval;
   }
 
+  // Orchestrator plan proposal — high-risk action surfaced for human
+  // decision. The plan is stored in `payload` and only becomes real tasks
+  // when the human approves.
+  requestPlanProposal(projectId: string, goal: string, tasks: ProposedTask[],
+    requestedBy: string, demo: boolean): ApprovalRequest {
+    const lines = tasks.map((t, i) =>
+      `${i + 1}. ${t.title} → ${t.agent}` +
+      (t.dependencies.length ? ` (after ${t.dependencies.map(d => d + 1).join(', ')})` : ''));
+    const approval: ApprovalRequest = {
+      id: newId('apr'), projectId, taskId: null,
+      type: 'plan_proposal',
+      title: `Plan proposal: ${goal}`,
+      description:
+        `Orchestrator proposed ${tasks.length} task(s) for "${goal}":\n\n` +
+        lines.join('\n') +
+        `\n\nApproving creates all tasks with the declared dependencies.` +
+        (demo ? `\n\n> ⚠️ DEMO MODE — proposed by DemoProvider, not a real planner.` : ''),
+      risk: 'medium',
+      payload: JSON.stringify({ goal, tasks, demo }),
+      status: 'pending', requestedBy,
+      resolvedBy: null, resolution: null,
+      createdAt: now(), resolvedAt: null,
+    };
+    this.insert(approval);
+    this.events.append(projectId, 'plan.proposed', requestedBy,
+      `Orchestrator proposed ${tasks.length}-task plan for "${goal}"`,
+      { data: { approvalId: approval.id, tasks: tasks.length, demo } });
+    return approval;
+  }
+
   decide(id: string, decision: 'approved' | 'rejected' | 'changes_requested',
     resolution = '', actor = 'human'): ApprovalRequest {
     const approval = this.get(id);
@@ -103,7 +134,40 @@ export class ApprovalManager {
           `${decision === 'rejected' ? 'Rejected' : 'Changes requested'}${resolution ? `: ${resolution}` : ''}`);
       }
     }
+
+    // Materialize an approved orchestrator plan into real tasks.
+    if (approval.type === 'plan_proposal' && decision === 'approved') {
+      this.executePlanProposal(approval, actor);
+    }
     return this.get(id);
+  }
+
+  private executePlanProposal(approval: ApprovalRequest, actor: string): void {
+    const { tasks: plan } = JSON.parse(approval.payload) as { tasks: ProposedTask[] };
+    const ids: string[] = [];
+    try {
+      for (const [i, p] of plan.entries()) {
+        const created = this.tasks.create({
+          projectId: approval.projectId,
+          title: p.title,
+          description: `${p.description}\n\n[proposed by orchestrator — plan ${approval.id}]`,
+          assignedAgent: p.agent,
+          dependencies: p.dependencies.map(d => ids[d]),
+          acceptanceCriteria: p.acceptanceCriteria,
+        }, actor);
+        ids[i] = created.id;
+      }
+    } catch (e) {
+      // The approval decision stands (the human did approve) but materializing
+      // failed partway — make that loudly visible instead of silent.
+      this.events.append(approval.projectId, 'plan.execute_failed', actor,
+        `Plan execution failed after ${ids.length}/${plan.length} tasks: ${(e as Error).message}`,
+        { data: { approvalId: approval.id, created: ids } });
+      throw e;
+    }
+    this.events.append(approval.projectId, 'plan.executed', actor,
+      `Orchestrator plan executed — ${ids.length} task(s) created`,
+      { data: { approvalId: approval.id, tasks: ids } });
   }
 
   private insert(a: ApprovalRequest): void {

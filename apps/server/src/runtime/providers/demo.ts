@@ -22,6 +22,25 @@ function parseContext(messages: ChatMessage[]): RunContext | null {
   }
 }
 
+interface DecomposeRequest {
+  goal: string;
+  agents: string[];
+}
+
+function parseDecompose(messages: ChatMessage[]): DecomposeRequest | null {
+  const user = messages.find(m => m.role === 'user');
+  if (!user) return null;
+  try {
+    const parsed = JSON.parse(user.content) as {
+      kind?: string; goal?: string; agents?: string[];
+    };
+    if (parsed.kind !== 'decompose') return null;
+    return { goal: parsed.goal ?? '', agents: parsed.agents ?? [] };
+  } catch {
+    return null;
+  }
+}
+
 function toolResultOk(m: ChatMessage): boolean {
   try {
     return (JSON.parse(m.content) as { ok?: boolean }).ok === true;
@@ -71,6 +90,40 @@ export class DemoProvider implements LLMProvider {
 
   async generate(input: { messages: ChatMessage[] }): Promise<LLMResponse> {
     const { messages } = input;
+
+    // Orchestrator decomposition: deterministic three-step plan shaped like
+    // a real proposal — research → architecture → build plan.
+    const decompose = parseDecompose(messages);
+    if (decompose) {
+      const usable = (id: string) => decompose.agents.includes(id) ? id : 'human';
+      const plan = {
+        tasks: [
+          {
+            title: `Research problem: ${decompose.goal}`,
+            description: `[DEMO] Investigate the problem space for "${decompose.goal}" and produce research/problem-brief.md.`,
+            agent: usable('research'),
+            dependencies: [],
+            acceptanceCriteria: ['problem brief exists with labelled assumptions'],
+          },
+          {
+            title: `Design solution: ${decompose.goal}`,
+            description: `[DEMO] Design the smallest credible system; produce architecture/solution-architecture.md.`,
+            agent: usable('architect'),
+            dependencies: [0],
+            acceptanceCriteria: ['architecture document exists with MVP scope'],
+          },
+          {
+            title: `Plan MVP build: ${decompose.goal}`,
+            description: `[DEMO] Turn the design into vertical slices and coding prompts; produce implementation/mvp-build-plan.md.`,
+            agent: usable('builder'),
+            dependencies: [0, 1],
+            acceptanceCriteria: ['MVP build plan exists with slices and coding-agent prompts'],
+          },
+        ],
+      };
+      return { content: `[DEMO] Proposed plan:\n${JSON.stringify(plan)}`, toolCalls: [] };
+    }
+
     const ctx = parseContext(messages);
     const results = messages.filter(m => m.role === 'tool');
 

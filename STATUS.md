@@ -2,15 +2,39 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-20 (end of M5)
+> Last updated: 2026-12-20 (end of M6)
 
 ## Where we are
 
 **M1 — Core Workspace ✅** · **M2 — Agent Runtime ✅** · **M3 — First Agent Team ✅**
-**M4 — Quality System ✅** · **M5 — Dreamer Workflow Foundation: DONE ✅**
+**M4 — Quality System ✅** · **M5 — Dreamer Workflow Foundation ✅** ·
+**M6 — Orchestrator & Progress View: DONE ✅**
 
-Verified working: 45 tests green (9 `shared` + 36 `server`), typecheck + build
-clean. M5 implements the Dreamer upgrade pack
+Verified working: 51 tests green (9 `shared` + 42 `server`), typecheck + build
+clean.
+
+**M6 adds orchestrator-proposed plans + deterministic progress reports:**
+
+- `runtime/plan.ts` — decompose prompt (JSON-only contract, backward-index
+  dependencies make cycles impossible by construction) + `parsePlanProposal`
+  validation (agent IDs, dep indices, criteria, ≤ 10 tasks) → `BAD_PLAN`
+  (400) with zero side effects on any violation.
+- `POST /api/projects/:id/decompose { goal? }` — valid plans are stored as
+  `plan_proposal` approvals (risk `medium`, DEMO warning); **no tasks exist
+  until a human approves**. `decide('approved')` materializes the graph —
+  index deps → real task IDs, `plan.proposed`/`plan.executed` events,
+  `plan.execute_failed` if creation fails partway.
+- `domain/progress.ts` + `POST /api/projects/:id/progress-report` —
+  deterministic report from live tasks/approvals/artifacts/runs, versioned
+  at `reports/progress-report.md` under `agent:orchestrator`; blocked work
+  names its unmet dependencies, unknowns + Demo Mode labelled.
+- DemoProvider gained a `decompose` branch — deterministic
+  research→architect→builder plan; stub-provider tests drive the validation
+  rejection paths. UI: "◈ Propose plan" / "▶ Run next" / "⟳ Progress
+  report" on Task Board; approval button labels no longer lie about what
+  "Approve" does on non-`task_review` types.
+
+M5 (commit `d97f2f6`) implements the Dreamer upgrade pack
 (`docs/DREAMER_UPGRADE_PLAN.md`):
 
 - **Repo fix** — `.gitignore` `workspace/` → `/workspace/`: the unanchored
@@ -42,24 +66,22 @@ clean. M5 implements the Dreamer upgrade pack
 - **UI** — "✦ Start Dreamer workflow" + Demo Mode badge on Task Board;
   per-role deliverable shown on Agent Team cards.
 
-## What's next — M6: Orchestrator & progress view
+## What's next — M7: Evidence & submission readiness
 
 Ordered checklist (see `docs/milestones.md`):
 
-- [ ] Orchestrator proposes a task graph (validate agent IDs, deps, criteria,
-      cycles) → human approval → tasks created. Never auto-executes.
-- [ ] Progress report generation → `reports/progress-report.md`, built from
-      real tasks/approvals/artifacts/runs; blocked work labelled.
-- [ ] `needs_approval` surfacing for high-risk orchestrator actions.
-- [ ] **DoD:** orchestrator-proposed plan runs end-to-end with trace,
-      artifacts and human approvals.
+- [ ] Evidence register for claims/observations/benchmarks/demo assertions
+      (M5's honesty rules need a first-class entity, not just prompts).
+- [ ] Rubric-based readiness report; demo checklist + fallback plan.
+- [ ] **DoD:** every claim in the progress/readiness reports traces to an
+      evidence record or is labelled `unknown`.
 
 ## How to resume
 
 ```bash
 cd "solo-hackathon-os"
 npm install            # if needed
-npm test               # expect 45 green
+npm test               # expect 51 green
 npm run dev:server     # API → http://127.0.0.1:3210
 npm run dev:web        # UI  → http://localhost:5173
 ```
@@ -79,8 +101,10 @@ To use a real LLM: set `SHOS_LLM_BASE_URL` (e.g. `https://api.openai.com/v1`),
 | DB schema + migrations (v4: Dreamer roster) | `apps/server/src/db/database.ts` |
 | Agent runtime | `apps/server/src/runtime/` |
 | Role prompts + output paths | `apps/server/src/runtime/prompts.ts` |
+| Plan proposal validation | `apps/server/src/runtime/plan.ts` |
+| Progress report builder | `apps/server/src/domain/progress.ts` |
 | Workspace boundary (+ templates) | `apps/server/src/workspace/workspace.ts` |
-| Dreamer kickoff + run-next | `apps/server/src/routes/runtime.ts` |
+| Dreamer kickoff + run-next + decompose + progress-report | `apps/server/src/routes/runtime.ts` |
 | API routes | `apps/server/src/routes/*.ts` |
 | UI store/API client | `apps/web/src/store/useApp.ts`, `src/api/client.ts` |
 | Design docs | `docs/DREAMER_UPGRADE_PLAN.md`, `docs/architecture.md`, `docs/milestones.md`, `docs/decisions.md` |

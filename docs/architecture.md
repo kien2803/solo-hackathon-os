@@ -128,12 +128,13 @@ PUT       /api/artifacts/:id/content         PATCH      /api/artifacts/:id
 GET       /api/artifacts/:id/versions
 POST      /api/approvals/:id/decide          GET        /api/health
 
-# Runtime (M2–M5)
+# Runtime (M2–M6)
 GET       /api/runtime/provider              POST       /api/tasks/:id/run
 GET       /api/tasks/:id/runs                GET        /api/projects/:id/runs
 GET       /api/runs/:id                      POST       /api/runs/:id/escalate
 POST      /api/tasks/:id/evaluate            POST       /api/projects/:id/scaffold
 POST      /api/projects/:id/dreamer-kickoff  POST       /api/projects/:id/run-next
+POST      /api/projects/:id/decompose        POST       /api/projects/:id/progress-report
 ```
 
 `dreamer-kickoff { goal? }` creates the five-stage Dreamer chain
@@ -142,6 +143,21 @@ MVP Builder → Critic) with cumulative ancestor dependencies; it is
 idempotent on a `[dreamer:*]` marker stored in task descriptions.
 `run-next` executes at most one pending task whose dependencies are all
 `completed` — `NO_READY_TASK` (409) when the approval gate blocks progress.
+
+`decompose { goal? }` asks the Orchestrator for a task graph: the provider's
+JSON plan is validated in `runtime/plan.ts` (known agent IDs, backward-only
+dependency indices, acyclicity, ≥1 acceptance criterion, ≤ 10 tasks) —
+invalid output → `BAD_PLAN` (400) with no side effects. A valid plan is
+stored as a `plan_proposal` approval carrying the task list in its payload;
+`decide('approved')` materializes the graph (index deps mapped to real IDs,
+`plan.proposed` / `plan.executed` events; a partial failure appends
+`plan.execute_failed` while the human's decision stands). Plans never
+auto-execute — the approval gate is the only path to task creation.
+
+`progress-report` is deterministic — `domain/progress.ts` aggregates real
+tasks, approvals, artifacts and runs (blocked work names its unmet
+dependencies, unknowns are explicit, Demo Mode is labelled) and versions
+`reports/progress-report.md` under `agent:orchestrator`.
 
 ## Data flow
 

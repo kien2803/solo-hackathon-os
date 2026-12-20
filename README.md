@@ -70,6 +70,11 @@ a shared workspace under human control.
   checks.
 
 ### Interface
+- **Setup guide (M9)** — first-run checklist with live status: app
+  reachable → AI provider (Demo Mode shows the server-side `SHOS_LLM_*`
+  variables; real providers get the preflight "Test connection") → first
+  project → start the workflow. Dismissible, persisted, and always
+  reachable again via sidebar → "Setup guide" or `/setup`.
 - **Overview** — one context-aware primary action (decisions → failures →
   start → run → readiness → up-to-date), the five stages in plain language,
   Demo Mode notice.
@@ -210,6 +215,10 @@ to a real record. They version artifacts instead of overwriting.
 
 ## Using it — the typical session
 
+0. **First launch** — the setup guide walks through it: checks the app
+   answers, shows whether a real AI provider is configured (Demo Mode is
+   labelled, not hidden), creates your project, then points you at the
+   Overview. Skip or revisit it anytime from the sidebar.
 1. **+ New project** (sidebar) — name + one-sentence goal. The workspace
    skeleton and starter templates are seeded under
    `data/workspaces/<projectId>/`.

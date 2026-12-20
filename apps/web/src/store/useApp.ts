@@ -17,6 +17,8 @@ interface AppState {
   evidence: EvidenceItem[];
   loading: boolean;
   error: string | null;
+  /** First-run setup guide dismissed (persisted — UI preference, not data). */
+  guideDismissed: boolean;
 
   bootstrap: () => Promise<void>;
   selectProject: (id: string | null) => Promise<void>;
@@ -29,12 +31,13 @@ interface AppState {
   createEvidence: (input: Parameters<typeof api.createEvidence>[1]) => Promise<EvidenceItem>;
   updateEvidence: (id: string, patch: Parameters<typeof api.updateEvidence>[1]) => Promise<EvidenceItem>;
   setError: (e: string | null) => void;
+  setGuideDismissed: (v: boolean) => void;
 }
 
 export const useApp = create<AppState>()(persist((set, get) => ({
   projects: [], currentProjectId: null,
   tasks: [], agents: [], artifacts: [], events: [], approvals: [], evidence: [],
-  loading: false, error: null,
+  loading: false, error: null, guideDismissed: false,
 
   bootstrap: async () => {
     try {
@@ -116,7 +119,8 @@ export const useApp = create<AppState>()(persist((set, get) => ({
   },
 
   setError: (e) => set({ error: e }),
+  setGuideDismissed: (v) => set({ guideDismissed: v }),
 }), {
   name: 'shos-app-v1',
-  partialize: (s) => ({ currentProjectId: s.currentProjectId }),
+  partialize: (s) => ({ currentProjectId: s.currentProjectId, guideDismissed: s.guideDismissed }),
 }));

@@ -29,6 +29,9 @@ const patch = <T>(url: string, body: unknown) => req<T>('PATCH', url, body);
 const put = <T>(url: string, body: unknown) => req<T>('PUT', url, body);
 
 export const api = {
+  // service
+  health: () => get<{ ok: boolean; service: string }>('/api/health'),
+
   // projects
   listProjects: () => get<Project[]>('/api/projects'),
   getProject: (id: string) => get<Project>(`/api/projects/${id}`),

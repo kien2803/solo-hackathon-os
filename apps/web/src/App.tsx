@@ -9,6 +9,7 @@ import ActivityPage from './pages/ActivityPage';
 import ApprovalsPage from './pages/ApprovalsPage';
 import EvidencePage from './pages/EvidencePage';
 import NewProjectModal from './components/NewProjectModal';
+import SetupGuide from './components/SetupGuide';
 
 const NAV = [
   { to: '/', label: 'Overview', icon: '▦' },
@@ -21,7 +22,10 @@ const NAV = [
 ];
 
 export default function App() {
-  const { projects, currentProjectId, approvals, error, bootstrap, selectProject, setError } = useApp();
+  const {
+    projects, currentProjectId, approvals, error, bootstrap, selectProject,
+    setError, guideDismissed, setGuideDismissed,
+  } = useApp();
   const [showNew, setShowNew] = useState(false);
   const navigate = useNavigate();
 
@@ -47,21 +51,38 @@ export default function App() {
             {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           <button className="primary" style={{ width: '100%', marginTop: 8 }} onClick={() => setShowNew(true)}>+ New project</button>
+          <button
+            className="setup-guide-link"
+            onClick={() => currentProjectId ? navigate('/setup') : setGuideDismissed(false)}
+          >
+            Setup guide
+          </button>
         </div>
       </aside>
 
       <main className="main">
         {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError(null)}>Dismiss</button></div>}
         {!currentProjectId ? (
-          <div className="welcome-empty">
-            <div className="eyebrow">YOUR PROJECT WORKSPACE</div>
-            <h1>Turn an idea into a working product.</h1>
-            <p>Create a project, describe what you want to achieve, and let your AI team prepare the first steps. You stay in control of every important decision.</p>
-            <button className="primary" onClick={() => setShowNew(true)}>Create your first project</button>
-            <div className="welcome-steps"><span>1. Define the goal</span><span>2. Start the guided workflow</span><span>3. Review the AI team's work</span></div>
-          </div>
+          guideDismissed ? (
+            <div className="welcome-empty">
+              <div className="eyebrow">YOUR PROJECT WORKSPACE</div>
+              <h1>Turn an idea into a working product.</h1>
+              <p>Create a project, describe what you want to achieve, and let your AI team prepare the first steps. You stay in control of every important decision.</p>
+              <button className="primary" onClick={() => setShowNew(true)}>Create your first project</button>
+              <div className="welcome-steps"><span>1. Define the goal</span><span>2. Start the guided workflow</span><span>3. Review the AI team's work</span></div>
+              <button className="setup-guide-link" onClick={() => setGuideDismissed(false)}>Show setup guide</button>
+            </div>
+          ) : (
+            <div>
+              <SetupGuide onNewProject={() => setShowNew(true)} />
+              <div className="setup-skip">
+                <button className="setup-guide-link" onClick={() => setGuideDismissed(true)}>Skip setup — I know my way around</button>
+              </div>
+            </div>
+          )
         ) : (
           <Routes>
+            <Route path="/setup" element={<SetupGuide onNewProject={() => setShowNew(true)} />} />
             <Route path="/" element={<Dashboard />} />
             <Route path="/tasks" element={<TaskBoard />} />
             <Route path="/agents" element={<AgentsPage />} />

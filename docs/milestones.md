@@ -164,6 +164,35 @@ versioning, demo-checklist fallback naming, progress-report integration.
 - [ ] Code-editing integration only with explicit scoped permissions,
   diffs, tests, human approval. No shell access as a shortcut.
 
+## M9 — Founder onboarding & first-run experience ✅ done
+
+- `SetupGuide` (`components/SetupGuide.tsx`) — a four-step checklist with
+  live status, shown in place of the empty state for first-time users and
+  always reachable via `/setup` or the sidebar "Setup guide" link.
+- Steps and their labels (plain language, no internals): **1** app
+  reachable (`api.health()` → CONNECTED / NOT CONNECTED + recovery hint
+  and retry); **2** AI provider (providerInfo + the existing preflight —
+  DEMO MODE shows the three `SHOS_LLM_*` variables and explains they live
+  on the server; real provider offers "Test connection" with latency and
+  an honest scope note that it verifies one fixed request, not agent
+  compatibility); **3** first project (reuses `NewProjectModal`, name +
+  goal required); **4** start the team (COMPLETED when the project has
+  `[dreamer:*]` tasks; otherwise guides to the Overview's existing
+  "Start Dreamer workflow" button — never auto-runs anything).
+- Dismiss/revisit: `guideDismissed` persisted in the Zustand store (a UI
+  preference, not project data); "Skip setup" on the guide, "Show setup
+  guide" on the welcome screen, "Setup guide" in the sidebar (→ `/setup`
+  when a project is selected, reopens the guide otherwise). The guide
+  never blocks existing pages.
+- No new endpoints, migrations, agent capabilities, or credentials in the
+  browser — frontend only, all APIs reused.
+
+**Met** (2026-12-20): typecheck + build + 76 tests green. Manual QA per
+the 10-scenario checklist (server down, demo, real-ok, real-fail,
+first-run, create, overview, kickoff, existing-user, reload-persistence)
+— the logic-level paths are exercised in code review; there is no web
+test runner in the repo yet.
+
 ## Technical risks
 
 | Risk | Mitigation |

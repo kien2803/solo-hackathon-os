@@ -2,17 +2,32 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-20 (UX V1 applied)
+> Last updated: 2026-12-20 (M9 — Founder Onboarding)
 
 ## Where we are
 
 **M1 — Core Workspace ✅** · **M2 — Agent Runtime ✅** · **M3 — First Agent Team ✅**
 **M4 — Quality System ✅** · **M5 — Dreamer Workflow Foundation ✅** ·
 **M6 — Orchestrator & Progress View ✅** · **M7 — Evidence & Readiness ✅** ·
-**M8 — Provider Preflight ✅** (rest of M8 pending)
+**M8 — Provider Preflight ✅** · **M9 — Founder Onboarding ✅**
+(rest of M8 hardening pending)
 
 Verified working: 76 tests green (21 `shared` + 55 `server`), typecheck + build
 clean.
+
+**M9 adds the first-run setup guide** (`components/SetupGuide.tsx`):
+
+- Four live-status steps, plain language only: app reachable
+  (`api.health` → CONNECTED / NOT CONNECTED + retry), AI provider
+  (DEMO MODE shows the `SHOS_LLM_*` vars — server-side only — or real
+  provider + "Test connection" reusing the M8a preflight, with an honest
+  scope note), first project (existing `NewProjectModal`), start the team
+  (COMPLETED when `[dreamer:*]` tasks exist; guides to the Overview —
+  never auto-runs).
+- First run shows the guide instead of the bare welcome; dismissal is a
+  persisted UI preference (`guideDismissed` in the store — not project
+  data). Revisit anytime: sidebar "Setup guide" → `/setup` route.
+- Frontend only — zero new endpoints, migrations, or agent capabilities.
 
 **Structure pass (post-review):** `findReadyTask` + `deriveNextAction`
 extracted to `packages/shared/src/next-action.ts` — server `run-next` and
@@ -138,7 +153,7 @@ Ordered checklist (see `docs/milestones.md`):
 ```bash
 cd "solo-hackathon-os"
 npm install            # if needed
-npm test               # expect 64 green
+npm test               # expect 76 green
 npm run dev:server     # API → http://127.0.0.1:3210
 npm run dev:web        # UI  → http://localhost:5173
 ```

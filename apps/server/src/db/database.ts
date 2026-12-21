@@ -468,6 +468,9 @@ const MIGRATIONS: { version: number; sql: string }[] = [
 export function openDatabase(dataDir: string): DatabaseSync {
   fs.mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(path.join(dataDir, 'solo-hackathon.db'));
+  // Phase 10: enforce REFERENCES — every table declares them but SQLite
+  // ignores foreign keys unless the pragma is set.
+  db.exec('PRAGMA foreign_keys = ON');
   db.exec(`
     CREATE TABLE IF NOT EXISTS migrations (
       version INTEGER PRIMARY KEY,

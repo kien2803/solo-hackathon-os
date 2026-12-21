@@ -108,6 +108,13 @@ export class AgentRegistry {
     const model = patch.model === undefined ? agent.model : patch.model;
     this.db.prepare('UPDATE agents SET status = ?, model = ? WHERE id = ?')
       .run(status, model, id);
+    // Phase 10: pause/resume/model changes are auditable Founder actions.
+    if (status !== agent.status || model !== agent.model) {
+      this.events.append('', 'agent.updated', actor,
+        `Agent '${id}': status ${agent.status} → ${status}` +
+        (model !== agent.model ? `, model ${agent.model ?? '(default)'} → ${model ?? '(default)'}` : ''),
+        { data: { agentId: id, from: agent.status, to: status } });
+    }
     return this.get(id);
   }
 

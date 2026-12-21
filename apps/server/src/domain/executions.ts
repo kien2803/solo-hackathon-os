@@ -41,6 +41,29 @@ function toSession(r: SessionRow): ExecutionSession {
 const ACTIVE: ExecutionStatus[] = ['dispatched', 'running', 'awaiting_collection'];
 const RESULT_PATH = (id: string) => `implementation/exec/${id}.md`;
 
+// Phase 10: verify runs inside a real worktree — the subprocess must not
+// inherit server secrets (SHOS_*, API keys, tokens). Only the minimal
+// environment a build/verify command needs is passed through.
+const SECRETISH = /SHOS_|KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL/i;
+function sandboxEnv(): Record<string, string> {
+  const keep = ['PATH', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC',
+    'HOME', 'USERPROFILE', 'TEMP', 'TMP', 'TERM', 'LANG', 'LC_ALL',
+    'NODE_ENV', 'CI', 'PATHEXT'];
+  const env: Record<string, string> = {};
+  for (const k of keep) {
+    const v = process.env[k];
+    if (v !== undefined) env[k] = v;
+  }
+  // Non-obvious vars a toolchain may need that are NOT secret-shaped.
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined && !SECRETISH.test(k) &&
+      /^(npm_|NODE_|PYTHON|VIRTUAL_ENV|GOPATH|GOROOT|CARGO|RUST)/i.test(k)) {
+      env[k] = v;
+    }
+  }
+  return env;
+}
+
 /**
  * ExecutionService — durable handoff between a Base Solutions task and
  * an external coding agent.
@@ -338,7 +361,8 @@ export class ExecutionService {
     }
 
     const outcome = await new Promise<{ code: number; output: string }>((resolve) => {
-      exec(cmd, { cwd: s.worktree!, timeout: this.cfg.verifyTimeoutMs, maxBuffer: 2 * 1024 * 1024 },
+      exec(cmd, { cwd: s.worktree!, timeout: this.cfg.verifyTimeoutMs,
+        maxBuffer: 2 * 1024 * 1024, env: sandboxEnv() },
         (err, stdout, stderr) => {
           const code = err && typeof err.code === 'number' ? err.code : err ? 1 : 0;
           resolve({ code, output: (stdout + (stderr ? `\n${stderr}` : '')).slice(-16_000) });

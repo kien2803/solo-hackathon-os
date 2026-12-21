@@ -37,13 +37,21 @@ export function registerSkillRoutes(app: FastifyInstance, s: Services): void {
     s.agents.get(agentId); // 404
     const { skillId } = req.body as { skillId: string };
     reply.code(201);
-    return s.skills.assign(agentId, skillId, 'human');
+    const a = s.skills.assign(agentId, skillId, 'human');
+    s.events.append('', 'skill.assigned', 'human',
+      `Skill '${skillId}' assigned to agent '${agentId}'`,
+      { data: { agentId, skillId } });
+    return a;
   });
 
   app.delete('/api/agents/:id/skills/:skillId', async req => {
     const { id, skillId } = req.params as { id: string; skillId: string };
     s.agents.get(id); // 404
-    s.skills.unassign(id, decodeURIComponent(skillId));
+    const sid = decodeURIComponent(skillId);
+    s.skills.unassign(id, sid);
+    s.events.append('', 'skill.unassigned', 'human',
+      `Skill '${sid}' unassigned from agent '${id}'`,
+      { data: { agentId: id, skillId: sid } });
     return { ok: true };
   });
 }

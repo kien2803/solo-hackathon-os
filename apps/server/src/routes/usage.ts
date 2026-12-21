@@ -50,14 +50,21 @@ export function registerUsageRoutes(app: FastifyInstance, s: Services): void {
     const policy = s.usage.setPolicy({
       scope: b.scope, scopeId: b.scopeId ?? '', metric: b.metric, maxValue: b.maxValue,
     });
+    // Phase 10: budget changes gate real spend — auditable.
+    s.events.append(b.scopeId ?? '', 'budget.policy_set', 'human',
+      `Budget policy ${policy.id}: ${b.scope}${b.scopeId ? ` '${b.scopeId}'` : ''} ${b.metric} ≤ ${b.maxValue}`,
+      { data: { policyId: policy.id } });
     reply.code(201);
     return policy;
   });
 
   app.delete('/api/usage/policies/:id', async (req, reply) => {
-    if (!s.usage.deletePolicy((req.params as { id: string }).id)) {
+    const id = (req.params as { id: string }).id;
+    if (!s.usage.deletePolicy(id)) {
       throw new DomainError('NOT_FOUND', 'budget policy not found', 404);
     }
+    s.events.append('', 'budget.policy_deleted', 'human',
+      `Budget policy ${id} deleted`, { data: { policyId: id } });
     reply.code(204);
   });
 }

@@ -15,7 +15,8 @@
     "dev:web": "npm run dev -w @shos/web",
     "build": "npm run build -w @shos/web",
     "test": "npm test -w @shos/shared && npm test -w @shos/server && npm test -w @shos/web",
-    "typecheck": "npm run typecheck -w @shos/shared && npm run typecheck -w @shos/server && npm run typecheck -w @shos/web"
+    "typecheck": "npm run typecheck -w @shos/shared && npm run typecheck -w @shos/server && npm run typecheck -w @shos/web",
+    "smoke": "node apps/server/scripts/smoke.mjs"
   },
   "devDependencies": {
     "typescript": "~5.6.3"

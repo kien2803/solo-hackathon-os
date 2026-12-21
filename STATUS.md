@@ -18,7 +18,29 @@
 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ · 4 ✅ · 5 ✅ · 6 ✅
 
 **Production Readiness Roadmap: Phase 7 ✅** · **Phase 8 ✅** ·
-**Phase 9 ✅** · Phase 10
+**Phase 9 ✅** · **Phase 10 ✅** — ALL PHASES DONE
+
+**Phase 10 — Operational Quality:**
+
+- `PRAGMA foreign_keys = ON` — declared REFERENCES are now enforced.
+- **Audit completeness** — `agent.updated`, `budget.policy_set` /
+  `policy_deleted`, `skill.assigned` / `unassigned` now emit events
+  (previously unaudited Founder actions). Global events use
+  project_id '' — recorded in the audit table, not shown in project
+  feeds.
+- **Sandbox verify** — the verify subprocess no longer inherits
+  server secrets: env is rebuilt from a minimal keep-list (PATH,
+  HOME, toolchain vars) minus anything `SHOS_*`/`KEY`/`SECRET`/
+  `TOKEN`/`PASSWORD`/`CREDENTIAL`-shaped.
+- **CI** — `.github/workflows/ci.yml`: typecheck + test + build +
+  smoke on every push/PR.
+- **Live smoke test** — `npm run smoke` (`apps/server/scripts/
+  smoke.mjs`): boots the real server process, drives project → task
+  → run → review → approval → demo-session collect over real HTTP,
+  asserts terminal states, audit trail, usage ledger, artifacts.
+  14/14 checks pass locally.
+- 157 tests green (21 shared + 132 server + 4 web), typecheck +
+  build clean.
 
 **Phase 9 — State & Recovery:**
 

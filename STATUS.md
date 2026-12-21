@@ -2,7 +2,7 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-21 (Blueprint V1 — Phases 0–5 done, Phase 6 next)
+> Last updated: 2026-12-21 (Blueprint V1 — ALL PHASES DONE)
 
 ## Where we are
 
@@ -14,8 +14,21 @@
 **M11 — Research Intelligence ✅** · **M12 — Build & Verify ✅** ·
 **M13 — Founder Command Center ✅**
 
-**Blueprint V1 (docs/BLUEPRINT_V1.md): Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ ·
-Phase 3 ✅ · Phase 4 ✅ · Phase 5 ✅** · Phase 6 pending (regression).
+**Blueprint V1 (docs/BLUEPRINT_V1.md): ALL PHASES DONE** —
+0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ · 4 ✅ · 5 ✅ · 6 ✅
+
+**Phase 6 — Integration & regression:**
+
+- `src/integration.test.ts` — e2e over the real API surface:
+  demo-backend session lifecycle (delegate → poll → collect →
+  labelled artifact + unverified evidence, task NOT auto-completed);
+  Devin lifecycle via fake billed bridge (confirm → dispatch →
+  sendMessage → cancel = confirmed stop + ACU ledger row);
+  cross-restart persistence (conversations, usage, tasks); full
+  handoff → accept+spawn → receiver-task-runs chain.
+- Coverage already in place elsewhere: provider failures + escalation
+  (quality.test), capability denial (execution.test), skill resolution
+  (skills.test), reporter fact-digest (team.test), budgets (usage.test).
 
 **Phase 5 — Professional Workspace:**
 
@@ -30,7 +43,7 @@ Phase 3 ✅ · Phase 4 ✅ · Phase 5 ✅** · Phase 6 pending (regression).
   approvals. Orca terminals/worktrees stay native (path surfaced, no
   IDE rebuild — per blueprint non-goals).
 
-Verified working: 125 tests green (21 `shared` + 100 `server` + 4 `web`),
+Verified working: 130 tests green (21 `shared` + 105 `server` + 4 `web`),
 typecheck + build clean.
 
 **Phase 4 — Devin & Usage:**
@@ -333,7 +346,7 @@ hardening.
 ```bash
 cd "solo-hackathon-os"
 npm install            # if needed
-npm test               # expect 125 green (21 shared + 100 server + 4 web)
+npm test               # expect 130 green (21 shared + 105 server + 4 web)
 npm run dev:server     # API → http://127.0.0.1:3210
 npm run dev:web        # UI  → http://localhost:5173
 ```

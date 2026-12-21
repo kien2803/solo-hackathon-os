@@ -58,7 +58,10 @@ describe('M4 quality system', () => {
     const { task } = await setupTask();
     const run = (await call('POST', `/api/tasks/${task.id}/run`)).body;
     expect(run.status).toBe('failed');
-    expect(run.error).toContain('provider exploded');
+    // Provider error detail is masked in run records (see B5) — the raw
+    // 'provider exploded' stays in the server log.
+    expect(run.error).toContain('LLM provider request failed');
+    expect(run.error).not.toContain('provider exploded');
     expect(run.tracePath).toBeTruthy();
 
     const t = (await call('GET', `/api/tasks/${task.id}`)).body;
@@ -85,7 +88,7 @@ describe('M4 quality system', () => {
     expect(res.body.assignedAgent).toBe('debugger');
     expect(res.body.title).toContain('Debug:');
     expect(res.body.description).toContain(run.id);
-    expect(res.body.description).toContain('provider exploded');
+    expect(res.body.description).toContain(run.error);
     expect(res.body.description).toContain(run.tracePath);
     expect(res.body.projectId).toBe(proj.id);
 

@@ -117,6 +117,17 @@ describe('dependency gate', () => {
     expect((await transition(b.id, 'in_progress')).statusCode).toBe(200);
   });
 
+  it('rejects a whitespace-only title on update', async () => {
+    const p = await createProject();
+    const t = await createTask(p.id, 'T1');
+    const res = await app.inject({
+      method: 'PATCH', url: `/api/tasks/${t.id}`,
+      payload: { title: '   ' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().code).toBe('BAD_INPUT');
+  });
+
   it('rejects dependency cycles', async () => {
     const p = await createProject();
     const a = await createTask(p.id, 'A');
@@ -215,11 +226,50 @@ describe('artifacts', () => {
     const p = await createProject();
     await app.inject({
       method: 'POST', url: `/api/projects/${p.id}/artifacts`,
-      payload: { path: 'research/r.md' },
+      payload: { path: 'research/r.md', content: 'x' },
     });
     const dup = await app.inject({
       method: 'POST', url: `/api/projects/${p.id}/artifacts`,
       payload: { path: 'research/r.md' },
+    });
+    expect(dup.statusCode).toBe(409);
+    expect(dup.json().code).toBe('PATH_TAKEN');
+  });
+
+  it('requires content when registering a path whose file already exists', async () => {
+    const p = await createProject();
+    // project/overview.md is seeded — registering it with no content must
+    // not silently truncate the file.
+    const res = await app.inject({
+      method: 'POST', url: `/api/projects/${p.id}/artifacts`,
+      payload: { path: 'project/overview.md' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().code).toBe('CONTENT_REQUIRED');
+    const file = (await app.inject({
+      url: `/api/projects/${p.id}/file?path=project/overview.md`,
+    })).json() as { content: string };
+    expect(file.content).toContain('Demo Project');
+
+    const ok = await app.inject({
+      method: 'POST', url: `/api/projects/${p.id}/artifacts`,
+      payload: { path: 'project/overview.md', content: '# adopted\n' },
+    });
+    expect(ok.statusCode).toBe(201);
+    expect(ok.json().version).toBe(1);
+  });
+
+  it('normalizes artifact paths — ./x, backslashes and // share one row', async () => {
+    const p = await createProject();
+    const res = await app.inject({
+      method: 'POST', url: `/api/projects/${p.id}/artifacts`,
+      payload: { path: './research/r.md', content: 'x' },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().path).toBe('research/r.md');
+    const dup = await app.inject({
+      method: 'POST', url: `/api/projects/${p.id}/artifacts`,
+      payload: { path: 'research\\r.md', content: 'x' },
     });
     expect(dup.statusCode).toBe(409);
     expect(dup.json().code).toBe('PATH_TAKEN');
@@ -234,6 +284,13 @@ describe('workspace boundary', () => {
     });
     expect(res.statusCode).toBe(403);
     expect(res.json().code).toBe('PATH_ESCAPE');
+  });
+
+  it('returns 400 when the path query param is missing', async () => {
+    const p = await createProject();
+    const res = await app.inject({ url: `/api/projects/${p.id}/file` });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().code).toBe('BAD_INPUT');
   });
 });
 

@@ -3,6 +3,7 @@ import type { EvidenceService } from '../domain/evidence.js';
 import type { Agent } from '@shos/shared';
 import type { RunnerDeps } from './engine.js';
 import type { ToolDefinition } from './providers/types.js';
+import { normalizeRelPath } from '../workspace/workspace.js';
 
 // Tool registry — the ONLY actions an agent can take during a run.
 // Every tool is a typed function; there is no shell, no eval, no exec.
@@ -80,7 +81,9 @@ const TOOLS: ToolSpec[] = [
       },
     },
     run: (ctx, args) => {
-      const path = strArg(args, 'path');
+      // Normalize so './x.md' and 'x.md' hit the same registry row — an
+      // unnormalized lookup could register a second artifact for one file.
+      const path = normalizeRelPath(strArg(args, 'path'));
       const content = strArg(args, 'content');
       const name = typeof args.name === 'string' ? args.name : '';
       const note = typeof args.note === 'string' ? args.note : '';

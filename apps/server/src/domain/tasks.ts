@@ -97,6 +97,9 @@ export class TaskService {
     'title' | 'description' | 'assignedAgent' | 'priority' | 'dependencies' | 'acceptanceCriteria'
   >>, actor = 'human'): AgentTask {
     const task = this.get(id);
+    if (patch.title !== undefined && !patch.title.trim()) {
+      throw new DomainError('BAD_INPUT', 'Task title is required');
+    }
     if (patch.assignedAgent && !this.agents.exists(patch.assignedAgent)) {
       throw new DomainError('BAD_INPUT', `Unknown assignee '${patch.assignedAgent}'`);
     }
@@ -113,7 +116,9 @@ export class TaskService {
       }
     }
     const next: AgentTask = {
-      ...task, ...patch, id: task.id, status: task.status, updatedAt: now(),
+      ...task, ...patch, id: task.id, status: task.status,
+      title: patch.title === undefined ? task.title : patch.title.trim(),
+      updatedAt: now(),
     };
     this.db.prepare(`
       UPDATE tasks SET title = ?, description = ?, assigned_agent = ?, priority = ?,

@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { DomainError } from '../domain/errors.js';
 import type { Services } from '../services.js';
 
 export function registerProjectRoutes(app: FastifyInstance, s: Services): void {
@@ -53,7 +54,7 @@ export function registerProjectRoutes(app: FastifyInstance, s: Services): void {
 
   app.get('/api/projects/:id/file', async req => {
     const { path } = req.query as { path?: string };
-    if (!path) return { error: 'path query param required', code: 'BAD_INPUT' };
+    if (!path) throw new DomainError('BAD_INPUT', 'path query param required');
     const projectId = (req.params as { id: string }).id;
     return { path, content: s.workspace.readFile(projectId, path) };
   });

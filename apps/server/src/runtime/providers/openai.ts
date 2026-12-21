@@ -64,7 +64,10 @@ export class OpenAiProvider implements LLMProvider {
     });
     if (!res.ok) {
       const text = await res.text().catch(() => '');
-      throw new Error(`LLM request failed: HTTP ${res.status} ${text.slice(0, 300)}`);
+      // Upstream bodies can contain request/account details — log them
+      // server-side; the thrown error (→ run records, UI) stays generic.
+      console.error(`LLM request failed: HTTP ${res.status} ${text.slice(0, 500)}`);
+      throw new Error(`LLM request failed: HTTP ${res.status}`);
     }
     const data = (await res.json()) as {
       choices: { message: OaiMessage }[];

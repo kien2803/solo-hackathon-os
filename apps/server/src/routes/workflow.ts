@@ -166,12 +166,19 @@ export function registerWorkflowRoutes(app: FastifyInstance, s: Services): void 
     const projectId = (req.params as { id: string }).id;
     s.projects.get(projectId); // 404 if missing
     // findReadyTask is the shared eligibility rule — the UI computes the
-    // same predicate to decide whether to offer "Run next task".
-    const ready = findReadyTask(s.tasks.list(projectId));
+    // same predicate to decide whether to offer "Run next task". Paused
+    // agents are unavailable: their tasks don't count as ready.
+    const paused = new Set(
+      s.agents.list().filter(a => a.status === 'paused').map(a => a.id),
+    );
+    const tasks = s.tasks.list(projectId);
+    const ready = findReadyTask(tasks, id => paused.has(id));
     if (!ready) {
       throw new DomainError(
         'NO_READY_TASK',
-        'no pending agent task has all dependencies completed — approve the current review or check the board',
+        findReadyTask(tasks) && paused.size > 0
+          ? 'a task is ready but its agent is paused — resume the agent to continue'
+          : 'no pending agent task has all dependencies completed — approve the current review or check the board',
         409,
       );
     }

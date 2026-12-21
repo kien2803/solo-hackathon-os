@@ -12,7 +12,7 @@ import { executeTool, toolDefinitionsFor } from './tools.js';
 import type { ToolResult } from './tools.js';
 import { systemPromptFor } from './prompts.js';
 import { buildRunContext } from './context.js';
-import type { ChatMessage, LLMProvider } from './providers/types.js';
+import type { ChatMessage, LLMProvider, LLMResponse } from './providers/types.js';
 
 // The runner only needs this slice — keeps engine independent of Services.
 export interface RunnerDeps {
@@ -64,6 +64,10 @@ export class AgentRunner {
       throw new DomainError('BAD_ASSIGNEE', 'task is not assigned to an agent');
     }
     const agent = s.agents.get(agentId); // 404 if unknown
+    if (agent.status === 'paused') {
+      throw new DomainError('AGENT_PAUSED',
+        `agent '${agentId}' is paused — resume it before running`, 409);
+    }
 
     // Bounded retry: a failed task may be retried until the failure cap.
     if (task.status === 'failed') {
@@ -125,7 +129,7 @@ export class AgentRunner {
           iteration: iterations, messageCount: messages.length,
           relatedArtifacts: ctx.relatedArtifacts.length,
         });
-        const resp = await this.provider.generate({ messages, tools });
+        const resp = await this.generate(messages, tools);
         step('llm_response', {
           iteration: iterations,
           toolCalls: resp.toolCalls.map(t => t.name),
@@ -168,27 +172,59 @@ export class AgentRunner {
     }
 
     const tracePath = s.runs.writeTrace(run, trace);
-    const finished = s.runs.finish(run.id, {
-      status, iterations, artifactsWritten, summary, error, tracePath,
-    });
+    try {
+      const finished = s.runs.finish(run.id, {
+        status, iterations, artifactsWritten, summary, error, tracePath,
+      });
 
-    s.runs.noteEvent(task.projectId,
-      status === 'completed' ? 'agent.run_finished' : `agent.run_${status}`,
-      `agent:${agentId}`,
-      `${agent.name} ${status} "${task.title}" — ${artifactsWritten} artifact(s), ${iterations} iteration(s)${this.provider.isDemo ? ' [DEMO]' : ''}`,
-      taskId, { runId: run.id, status, artifactsWritten, iterations });
+      s.runs.noteEvent(task.projectId,
+        status === 'completed' ? 'agent.run_finished' : `agent.run_${status}`,
+        `agent:${agentId}`,
+        `${agent.name} ${status} "${task.title}" — ${artifactsWritten} artifact(s), ${iterations} iteration(s)${this.provider.isDemo ? ' [DEMO]' : ''}`,
+        taskId, { runId: run.id, status, artifactsWritten, iterations });
 
-    const finalTask = s.tasks.get(taskId).status;
-    if (status === 'completed' && artifactsWritten > 0 && finalTask === 'in_progress') {
-      // Deliverable produced → submit for human review (opens the approval gate).
-      s.tasks.transition(taskId, 'review', 'system',
-        `agent run ${run.id} produced ${artifactsWritten} artifact(s)`);
-    } else if ((status === 'failed' || status === 'timeout') && finalTask === 'in_progress') {
-      // Failure detection: surface it on the board instead of leaving the
-      // task looking like work-in-progress.
-      s.tasks.transition(taskId, 'failed', 'system',
-        `agent run ${run.id} ${status}: ${error || 'no artifact produced'}`);
+      const finalTask = s.tasks.get(taskId).status;
+      if (status === 'completed' && artifactsWritten > 0 && finalTask === 'in_progress') {
+        // Deliverable produced → submit for human review (opens the approval gate).
+        s.tasks.transition(taskId, 'review', 'system',
+          `agent run ${run.id} produced ${artifactsWritten} artifact(s)`);
+      } else if ((status === 'failed' || status === 'timeout') && finalTask === 'in_progress') {
+        // Failure detection: surface it on the board instead of leaving the
+        // task looking like work-in-progress.
+        s.tasks.transition(taskId, 'failed', 'system',
+          `agent run ${run.id} ${status}: ${error || 'no artifact produced'}`);
+      }
+      return finished;
+    } catch (e) {
+      // Bookkeeping failed (e.g. DB error) — best effort: never leave the
+      // task 'in_progress' or the run 'running' forever.
+      try {
+        s.runs.finish(run.id, {
+          status: 'failed', iterations, artifactsWritten,
+          error: `run bookkeeping failed: ${(e as Error).message}`,
+        });
+      } catch { /* best effort */ }
+      try {
+        if (s.tasks.get(taskId).status === 'in_progress') {
+          s.tasks.transition(taskId, 'failed', 'system', 'run bookkeeping failed');
+        }
+      } catch { /* best effort */ }
+      throw e;
     }
-    return finished;
+  }
+
+  // Provider errors can embed upstream request/account details. The run
+  // record (DB, events, UI) gets a generic message; the raw error goes to
+  // the server log where it belongs.
+  private async generate(
+    messages: ChatMessage[],
+    tools: ReturnType<typeof toolDefinitionsFor>,
+  ): Promise<LLMResponse> {
+    try {
+      return await this.provider.generate({ messages, tools });
+    } catch (e) {
+      console.error('[agent-runner] provider request failed:', e);
+      throw new Error('LLM provider request failed — see server log for details');
+    }
   }
 }

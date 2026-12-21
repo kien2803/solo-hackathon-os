@@ -92,8 +92,9 @@ export default function AgentsPage() {
               </h3>
               <span className={`badge ${a.status}`}>{a.status}</span>
               <span className="grow" />
-              {a.model ? <span className="badge">{a.model}</span>
-                : <span className="badge demo">DEMO MODE</span>}
+              {provider && (provider.demo
+                ? <span className="badge demo">DEMO MODE</span>
+                : <span className="badge">{provider.model ?? provider.name}</span>)}
             </div>
             <div className="dim" style={{ fontSize: 12, marginBottom: 8 }}>{a.role}</div>
             <p style={{ fontSize: 13, margin: '0 0 10px' }}>{a.description}</p>

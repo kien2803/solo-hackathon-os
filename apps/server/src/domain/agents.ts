@@ -114,7 +114,17 @@ export class AgentRegistry {
   // Internal — called by TaskService on status transitions.
   setCurrentTask(agentId: string, taskId: string | null): void {
     if (!this.exists(agentId) || agentId === 'human' || agentId === 'system') return;
-    this.db.prepare('UPDATE agents SET status = ?, current_task_id = ? WHERE id = ?')
-      .run(taskId ? 'working' : 'idle', taskId, agentId);
+    if (taskId) {
+      this.db.prepare(`UPDATE agents SET status = 'working', current_task_id = ? WHERE id = ?`)
+        .run(taskId, agentId);
+    } else {
+      // Clear the task link; only flip status when it was 'working' — never
+      // clobber a manually set 'paused' or 'error'.
+      this.db.prepare(`
+        UPDATE agents SET current_task_id = NULL,
+          status = CASE WHEN status = 'working' THEN 'idle' ELSE status END
+        WHERE id = ?
+      `).run(agentId);
+    }
   }
 }

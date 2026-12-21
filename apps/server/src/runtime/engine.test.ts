@@ -119,6 +119,28 @@ describe('POST /api/tasks/:id/run', () => {
   });
 });
 
+describe('agent pause gate', () => {
+  it('rejects runs for a paused agent and run-next reports the pause', async () => {
+    const { proj, task } = await setupTask('research');
+    const pause = await call('PATCH', '/api/agents/research', { status: 'paused' });
+    expect(pause.status).toBe(200);
+
+    const res = await call('POST', `/api/tasks/${task.id}/run`);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('AGENT_PAUSED');
+
+    const rn = await call('POST', `/api/projects/${proj.id}/run-next`);
+    expect(rn.status).toBe(409);
+    expect(rn.body.error).toContain('paused');
+
+    // Resume → runs again.
+    await call('PATCH', '/api/agents/research', { status: 'idle' });
+    const ok = await call('POST', `/api/tasks/${task.id}/run`);
+    expect(ok.status).toBe(202);
+    expect(ok.body.status).toBe('completed');
+  });
+});
+
 describe('POST /api/projects/:id/scaffold', () => {
   it('creates the research → architect → builder chain with dependencies', async () => {
     const proj = (await call('POST', '/api/projects', { name: 'PipeP', goal: 'build a thing' })).body;

@@ -4,6 +4,7 @@ import type { Artifact, ArtifactStatus, ArtifactType } from '@shos/shared';
 import { notFound, DomainError } from './errors.js';
 import type { EventLog } from './event-log.js';
 import type { WorkspaceManager } from '../workspace/workspace.js';
+import { normalizeRelPath } from '../workspace/workspace.js';
 import type { TaskService } from './tasks.js';
 
 interface ArtifactRow {
@@ -46,7 +47,9 @@ export class ArtifactManager {
   }
 
   // Creates the artifact record AND writes its content into the workspace.
-  // If a file already exists at path, content must be provided (it becomes v1).
+  // Paths are normalized so './a.md' and 'a/a.md' share one registry row and
+  // one file. If a file already exists at path, content must be provided —
+  // otherwise create() would silently truncate it.
   create(input: {
     projectId: string; name: string; path: string;
     type?: ArtifactType; ownerAgent?: string; sourceTaskId?: string;
@@ -55,23 +58,29 @@ export class ArtifactManager {
     if (input.type && !ARTIFACT_TYPES.includes(input.type)) {
       throw new DomainError('BAD_INPUT', `Invalid artifact type '${input.type}'`);
     }
+    const relPath = normalizeRelPath(input.path);
+    if (relPath === '') throw new DomainError('BAD_INPUT', 'Artifact path is required');
     const existing = this.db.prepare(
       'SELECT id FROM artifacts WHERE project_id = ? AND path = ?',
-    ).get(input.projectId, input.path);
+    ).get(input.projectId, relPath);
     if (existing) {
-      throw new DomainError('PATH_TAKEN', `Artifact already registered at ${input.path}`, 409);
+      throw new DomainError('PATH_TAKEN', `Artifact already registered at ${relPath}`, 409);
+    }
+    if (input.content === undefined && this.workspace.exists(input.projectId, relPath)) {
+      throw new DomainError('CONTENT_REQUIRED',
+        `File already exists at ${relPath} — provide content to adopt it as v1`, 400);
     }
     const t = now();
     const artifact: Artifact = {
       id: newId('art'), projectId: input.projectId,
-      name: input.name.trim() || input.path,
-      type: input.type ?? guessType(input.path),
-      path: input.path, ownerAgent: input.ownerAgent ?? actor,
+      name: input.name.trim() || relPath,
+      type: input.type ?? guessType(relPath),
+      path: relPath, ownerAgent: input.ownerAgent ?? actor,
       version: 1, status: input.status ?? 'draft',
       sourceTaskId: input.sourceTaskId ?? null,
       createdAt: t, updatedAt: t,
     };
-    this.workspace.writeFile(input.projectId, input.path, input.content ?? '');
+    this.workspace.writeFile(input.projectId, relPath, input.content ?? '');
     this.db.prepare(`
       INSERT INTO artifacts (id, project_id, name, type, path, owner_agent, version,
         status, source_task_id, created_at, updated_at)

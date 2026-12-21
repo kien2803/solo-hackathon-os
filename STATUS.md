@@ -137,6 +137,32 @@ M5 (commit `d97f2f6`) implements the Dreamer upgrade pack
 - **UI** — "✦ Start Dreamer workflow" + Demo Mode badge on Task Board;
   per-role deliverable shown on Agent Team cards.
 
+## Repo review — 2026-12-21 — **all findings fixed**
+
+Full read-through of `shared`, `server`, `web`; then B1–B8 implemented.
+Verified after fixes: **82 tests green** (21 shared + 61 server),
+`typecheck` + `build` clean, `npm audit` → 0. Details in `docs/BUGS.md`.
+
+- B1 Pause is real: `AGENT_PAUSED` in the engine; `findReadyTask` gained an
+  `isAgentUnavailable` predicate — server passes paused agents, Dashboard
+  passes the same → UI and server agree a paused agent's task isn't ready.
+- B2 Agent cards badge the provider state, not the unused `agent.model`.
+- B3 `artifacts.create` → `CONTENT_REQUIRED` when adopting an existing
+  file without content (was a silent truncate).
+- B4 `normalizeRelPath` — one canonical key for `./a.md`, `a\a.md`, `a//a.md`.
+- B5 Upstream error detail goes to the server log; run records/UI get a
+  generic message (check route already masked — now the run path does too).
+- B6 `/file` 400 on missing path; whitespace titles rejected on update;
+  `setCurrentTask` no longer clobbers paused/error; context tolerates
+  dangling deps; engine bookkeeping can't leave tasks stuck `in_progress`.
+- B7 react-router-dom 7.18.8, vite 8.4.4, plugin-react 6.3.1, vitest 5.1.2
+  — `npm audit` clean.
+- B8 `engines.node >= 22.5` (root + `@shos/server`).
+
+Known limitation already on the M8 list: `run-next` / `tasks/:id/run`
+await the full run (up to ~120 s) — fine locally, needs async runs for
+hardening.
+
 ## What's next — M8: Production hardening (only if the workflow proves useful)
 
 Ordered checklist (see `docs/milestones.md`):

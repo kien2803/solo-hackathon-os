@@ -9,6 +9,28 @@ import { DomainError } from '../domain/errors.js';
 
 const MAX_FILE_BYTES = 512 * 1024;
 
+// Canonical form for workspace-relative paths: POSIX separators, `.` folded,
+// `..` resolved textually (rejected once it would leave the root). Used for
+// artifact registry keys so './a.md', 'a\a.md' and 'a//a.md' all map to the
+// same file AND the same registry path.
+export function normalizeRelPath(relPath: string): string {
+  if (/\0/.test(relPath)) throw new DomainError('BAD_INPUT', 'path contains NUL byte');
+  const cleaned = relPath.replace(/\\/g, '/');
+  const out: string[] = [];
+  for (const seg of cleaned.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') {
+      if (out.length === 0) {
+        throw new DomainError('PATH_ESCAPE', `Path escapes workspace: ${relPath}`, 403);
+      }
+      out.pop();
+    } else {
+      out.push(seg);
+    }
+  }
+  return out.join('/');
+}
+
 // Dreamer deliverable templates — seeded into templates/ so agents can read
 // the expected structure before producing the real artifact.
 const STARTER_TEMPLATES: Record<string, string> = {
@@ -182,9 +204,10 @@ export class WorkspaceManager {
   // Resolve a workspace-relative path to an absolute path, or throw.
   resolve(projectId: string, relPath: string): string {
     const root = this.projectRoot(projectId);
-    const cleaned = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
-    const abs = path.resolve(root, cleaned);
-    if (abs !== root && !abs.startsWith(root + path.sep)) {
+    const normalized = normalizeRelPath(relPath);
+    if (normalized === '') return root;
+    const abs = path.resolve(root, normalized);
+    if (!abs.startsWith(root + path.sep)) {
       throw new DomainError('PATH_ESCAPE', `Path escapes workspace: ${relPath}`, 403);
     }
     this.assertNoSymlinkPath(root, abs);

@@ -90,8 +90,12 @@ export default function Dashboard() {
   }, [tasks, approvals, agents]);
 
   const nextAction = useMemo(
-    () => deriveNextAction({ tasks, approvals, artifacts }),
-    [tasks, approvals, artifacts],
+    () => deriveNextAction({
+      tasks, approvals, artifacts,
+      // Same rule the server applies in run-next: paused agents can't run.
+      isAgentUnavailable: id => agents.some(a => a.id === id && a.status === 'paused'),
+    }),
+    [tasks, approvals, artifacts, agents],
   );
   const copy = ACTION_COPY[nextAction.kind];
   const description =

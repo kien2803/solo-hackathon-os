@@ -57,8 +57,12 @@ export function buildRunContext(s: RunnerDeps, task: AgentTask, agent: Agent): R
       description: task.description,
       acceptanceCriteria: task.acceptanceCriteria,
       dependencies: task.dependencies.map(id => {
-        const d = s.tasks.get(id);
-        return { id: d.id, title: d.title, status: d.status };
+        try {
+          const d = s.tasks.get(id);
+          return { id: d.id, title: d.title, status: d.status };
+        } catch {
+          return { id, title: id, status: 'missing' };
+        }
       }),
     },
     agent: { id: agent.id, name: agent.name, role: agent.role },

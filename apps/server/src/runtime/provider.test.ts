@@ -91,4 +91,22 @@ describe('POST /api/runtime/provider/check', () => {
       expect(JSON.stringify(res.body)).not.toContain('secret-upstream-detail');
     });
   });
+
+  it('keeps upstream error detail out of run records too', async () => {
+    await withApp(new FailingProvider(), async app => {
+      const proj = (await app.inject({
+        method: 'POST', url: '/api/projects', payload: { name: 'P' },
+      })).json() as { id: string };
+      const task = (await app.inject({
+        method: 'POST', url: `/api/projects/${proj.id}/tasks`,
+        payload: { title: 't', assignedAgent: 'research' },
+      })).json() as { id: string };
+      const run = (await app.inject({
+        method: 'POST', url: `/api/tasks/${task.id}/run`,
+      })).json() as { status: string; error: string };
+      expect(run.status).toBe('failed');
+      expect(run.error).not.toContain('secret-upstream-detail');
+      expect(run.error).toContain('server log');
+    });
+  });
 });

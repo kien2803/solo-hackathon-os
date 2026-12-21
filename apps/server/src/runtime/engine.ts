@@ -158,26 +158,45 @@ export class AgentRunner {
    *  the run just resumes polling/collecting. */
   resumeDetached(): void {
     for (const run of this.services.runs.listRunningLinked()) {
-      const task = this.services.tasks.get(run.taskId);
-      const agent = this.services.agents.get(run.agentId);
-      if (this.active.has(task.id) || this.activeAgents.has(agent.id)) continue;
-      this.active.add(task.id);
-      this.activeAgents.add(agent.id);
-      const prepared: PreparedRun = {
-        task, agent, run, engine: run.engine,
-        messages: [], tools: [], relatedArtifacts: 0,
-      };
-      const trace: { run: AgentRun; steps: TraceStep[] } = { run, steps: [] };
-      const step = (kind: TraceStep['kind'], detail: Record<string, unknown>) =>
-        trace.steps.push({ at: now(), kind, detail });
-      const done = this.driveSession(prepared, run.executionSessionId!, trace, step)
-        .catch(err => console.error('[agent-runner] detached run loop failed:', err))
-        .finally(() => {
-          this.active.delete(task.id);
-          this.activeAgents.delete(agent.id);
-          this.pending.delete(run.id);
-        });
-      this.pending.set(run.id, done.then(() => undefined));
+      try {
+        const task = this.services.tasks.get(run.taskId);
+        const agent = this.services.agents.get(run.agentId);
+        if (this.active.has(task.id) || this.activeAgents.has(agent.id)) {
+          // Another driver already holds this task/agent — never leave a
+          // 'running' zombie row; the session can still be collected by hand.
+          this.services.runs.finish(run.id, {
+            status: 'failed', iterations: 0, artifactsWritten: 0,
+            error: 'detached run skipped on boot — agent already held by another run',
+          });
+          continue;
+        }
+        this.active.add(task.id);
+        this.activeAgents.add(agent.id);
+        const prepared: PreparedRun = {
+          task, agent, run, engine: run.engine,
+          messages: [], tools: [], relatedArtifacts: 0,
+        };
+        const trace: { run: AgentRun; steps: TraceStep[] } = { run, steps: [] };
+        const step = (kind: TraceStep['kind'], detail: Record<string, unknown>) =>
+          trace.steps.push({ at: now(), kind, detail });
+        const done = this.driveSession(prepared, run.executionSessionId!, trace, step)
+          .catch(err => console.error('[agent-runner] detached run loop failed:', err))
+          .finally(() => {
+            this.active.delete(task.id);
+            this.activeAgents.delete(agent.id);
+            this.pending.delete(run.id);
+          });
+        this.pending.set(run.id, done.then(() => undefined));
+      } catch (e) {
+        // A bad row (e.g. deleted task) must not kill resumption of the rest —
+        // fail just that run honestly.
+        try {
+          this.services.runs.finish(run.id, {
+            status: 'failed', iterations: 0, artifactsWritten: 0,
+            error: `detached resume failed: ${(e as Error).message}`,
+          });
+        } catch { /* best effort */ }
+      }
     }
   }
 
@@ -476,9 +495,12 @@ export class AgentRunner {
       // honest failure. LLM-loop runs stay quiet (chat is their channel).
       if (run.engine !== 'llm' && s.board) {
         try {
-          const sessionAcu = run.executionSessionId
-            ? s.usage?.sum({ executionSessionId: run.executionSessionId, kind: 'devin_acu' }).units ?? null
+          // count>0 = provider actually confirmed spend; count=0 means no
+          // confirmed figure exists — never report "confirmed 0 ACU".
+          const acuRows = run.executionSessionId
+            ? s.usage?.sum({ executionSessionId: run.executionSessionId, kind: 'devin_acu' })
             : null;
+          const sessionAcu = acuRows && acuRows.count > 0 ? acuRows.units : null;
           const allocated = s.usage?.listPolicies()
             .filter(p => p.scope === 'agent' && p.scopeId === agent.id && p.metric === 'acus')
             .reduce((n, p) => n + p.maxValue, 0) ?? 0;
@@ -490,10 +512,13 @@ export class AgentRunner {
             ? ` Devin confirmed ${sessionAcu} ACU used` +
               (remaining != null ? ` — ${remaining} ACU left in this agent's budget.` : '.')
             : ' No ACU usage was confirmed.';
+          const ending = status === 'timeout'
+            ? 'timed out — the session may still be live in Studio for manual collect'
+            : `ended in '${status}'`;
           const content = status === 'completed'
             ? `${agent.name} finished "${task.title}" via ${run.engine}.${acuNote}`
             : `${agent.name} didn't finish "${task.title}" — ` +
-              `the ${run.engine} session ended '${status}'.${acuNote}` +
+              `the ${run.engine} run ${ending}.${acuNote}` +
               ' Any reserved budget not confirmed used was released.';
           s.board.post(task.projectId, 'event', `agent:${agent.id}`, content,
             { runId: run.id, sessionId: run.executionSessionId ?? undefined, taskId: task.id });

@@ -66,6 +66,7 @@ export default function UsagePage() {
   // Daily history — bucket the (filtered) records by day so the founder
   // sees usage over time, not just a flat list.
   const daily = [...records.reduce((m, r) => {
+    if (r.metricSource !== 'actual') return m; // only confirmed figures sum
     const day = r.createdAt.slice(0, 10);
     const d = m.get(day) ?? { day, acu: 0, tokens: 0, sessions: 0 };
     if (r.kind === 'devin_acu') d.acu += r.units ?? 0;

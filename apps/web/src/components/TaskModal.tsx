@@ -8,7 +8,7 @@ import type { AgentTask, TaskStatus, ActivityEvent, AgentRun } from '@shos/share
 // buttons the status machine allows, plus task event history.
 
 export default function TaskModal({ task, onClose }: { task: AgentTask | null; onClose: () => void }) {
-  const { agents, tasks, createTask, updateTask, transitionTask, refreshProject } = useApp();
+  const { agents, tasks, projects, createTask, updateTask, transitionTask, refreshProject } = useApp();
   const isNew = !task;
 
   const [title, setTitle] = useState(task?.title ?? '');
@@ -69,17 +69,22 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
     setRunning(true); setErr('');
     try {
       const chosen = engine === 'auto' ? undefined : engine;
-      const realBackend = chosen && chosen !== 'llm';
+      // Mirror the server's resolution (project execBackend → global) so
+      // 'auto' also gets the Founder confirmation when it lands on a real
+      // backend — otherwise every auto→devin run dies CONFIRMATION_REQUIRED.
+      const resolved = chosen
+        ?? (projects.find(p => p.id === task?.projectId)?.execBackend || execCfg?.backend);
+      const realBackend = resolved && !['llm', 'demo', 'disabled'].includes(resolved);
       let confirmed = false;
       if (realBackend) {
-        if (chosen === 'devin' && execCfg && !execCfg.devinConfigured) {
+        if (resolved === 'devin' && execCfg && !execCfg.devinConfigured) {
           setErr('Devin backend selected but credentials are not configured on the server.');
           setRunning(false);
           return;
         }
         confirmed = window.confirm(
-          `Start a real '${chosen}' execution session for "${task!.title}"?` +
-          (chosen === 'devin'
+          `Start a real '${resolved}' execution session for "${task!.title}"?` +
+          (resolved === 'devin'
             ? (execCfg?.devinMaxAcu ? `\nACU cap: ${execCfg.devinMaxAcu}` : '\nNo ACU cap configured.')
             : '\nThis dispatches a real coding worker on a registered repository.'));
         if (!confirmed) { setRunning(false); return; }

@@ -68,6 +68,14 @@ export const USAGE_KIND_LABEL: Record<string, string> = {
   session_count: 'Sessions',
 };
 
+export const APPROVAL_TYPE_LABEL: Record<string, string> = {
+  task_review: 'Task review',
+  plan_proposal: 'Plan proposal',
+  handoff: 'Agent handoff',
+};
+export const approvalTypeLabel = (t: string): string =>
+  APPROVAL_TYPE_LABEL[t] ?? t.replace(/_/g, ' ');
+
 // ── next-action kinds (from deriveNextAction) ─────────────────────────
 export const NEXT_ACTION_TITLE: Record<string, string> = {
   review_decisions: 'A decision is waiting for you',

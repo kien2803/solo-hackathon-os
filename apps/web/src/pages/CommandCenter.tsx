@@ -21,6 +21,7 @@ export default function CommandCenter() {
   const [provider, setProvider] = useState<ProviderInfo | null>(null);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
+  const [goalInput, setGoalInput] = useState('');
 
   const project = projects.find(p => p.id === currentProjectId);
 
@@ -61,6 +62,13 @@ export default function CommandCenter() {
   const kickoff = () => act('kickoff', async () => {
     const r = await api.dreamerKickoff(project!.id);
     setMessage(r.created ? 'Guided workflow created.' : 'Workflow already exists.');
+  });
+
+  const proposePlan = () => act('decompose', async () => {
+    const r = await api.decomposeGoal(project!.id, goalInput.trim());
+    const n = r.plan.tasks.length;
+    setGoalInput('');
+    setMessage(`Plan proposed — ${n} task(s) suggested. Review and approve it in My Decisions.`);
   });
 
   const sessionAction = (s: ExecutionSession, action: 'collect' | 'cancel' | 'verify') =>
@@ -120,6 +128,26 @@ export default function CommandCenter() {
         {nextAction.kind === 'review_decisions' && <Link className="button-link primary" to="/approvals">Review decisions</Link>}
         {nextAction.kind === 'inspect_failures' && <Link className="button-link primary" to="/tasks">Open tasks</Link>}
       </section>
+
+      <div className="card" style={{ marginBottom: 14 }}>
+        <div className="eyebrow">NEW WORK</div>
+        <div className="toolbar">
+          <input
+            placeholder="Tell the team what to build…"
+            value={goalInput}
+            onChange={e => setGoalInput(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter' && goalInput.trim() && busy !== 'decompose') proposePlan(); }}
+            style={{ flex: 1 }}
+          />
+          <button className="primary" disabled={busy === 'decompose' || !goalInput.trim()}
+            onClick={proposePlan}>
+            {busy === 'decompose' ? 'Planning…' : 'Plan it'}
+          </button>
+        </div>
+        <div className="dim" style={{ fontSize: 12, marginTop: 4 }}>
+          The team drafts a task plan — nothing runs until you approve it in My Decisions.
+        </div>
+      </div>
 
       <div className="grid cols-2 mt">
         <div className="card">

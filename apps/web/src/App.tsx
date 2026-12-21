@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Routes, Route, NavLink, useNavigate } from 'react-router-dom';
+import { Routes, Route, NavLink, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useApp } from './store/useApp';
+import { api } from './api/client';
+import type { ProviderInfo } from '@shos/shared';
 import Dashboard from './pages/Dashboard';
 import TaskBoard from './pages/TaskBoard';
 import AgentsPage from './pages/AgentsPage';
@@ -36,10 +38,16 @@ export default function App() {
     setError, guideDismissed, setGuideDismissed,
   } = useApp();
   const [showNew, setShowNew] = useState(false);
+  const [provider, setProvider] = useState<ProviderInfo | null>(null);
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => { bootstrap(); }, []);
+  useEffect(() => { api.providerInfo().then(setProvider).catch(() => {}); }, []);
   const pendingApprovals = approvals.filter(a => a.status === 'pending').length;
+  // Persistent Demo banner on every page except Overview — the Dashboard
+  // already carries a fuller notice with a setup link.
+  const demoBanner = provider?.demo && currentProjectId && location.pathname !== '/';
 
   return (
     <div className="layout">
@@ -70,6 +78,11 @@ export default function App() {
       </aside>
 
       <main className="main">
+        {demoBanner && (
+          <div className="demo-notice" role="status">
+            <b>Demo Mode.</b> Output on this page is labelled sample data — no real AI work or credits are involved. <Link to="/agents">Set up a real provider →</Link>
+          </div>
+        )}
         {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError(null)}>Dismiss</button></div>}
         {!currentProjectId ? (
           guideDismissed ? (

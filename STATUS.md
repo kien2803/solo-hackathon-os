@@ -634,3 +634,29 @@ Verified: `npm run typecheck` clean, `npm test` 164/164, `npm run build` clean.
 Next: P2 — Studio session detail tabs (Summary / Code changes / Checks /
 Technical), Approvals as decision cards, a "Today" digest on Dashboard,
 persistent Demo Mode banner, CommandCenter single-prompt entry.
+
+## Founder-UX pass (P2 — structure, not just labels)
+
+- **Studio session detail → 4 tabs** — Summary (result + what the worker
+  was asked), Code changes (diff viewer + workspace), Checks (verify
+  output), Technical (raw session record as JSON — still inspectable,
+  just not in your face).
+- **Approvals → "Decisions waiting for you"** — friendly approval-type
+  badges ("Task review" / "Plan proposal"), "Approve — mark done"
+  primary action, empty state explains the team pauses here.
+- **Dashboard "Today" digest** — one slim card: tasks done today,
+  AI credits used today, workers running, decisions waiting, and any
+  agent running low on credits — real counts only, hidden when nothing
+  happened.
+- **Persistent Demo Mode banner** — slim `.demo-notice` strip on every
+  page except Overview (which already has the fuller notice); disappears
+  entirely once a real provider is configured.
+- **CommandCenter "Tell the team what to build…"** — one prompt box →
+  decompose → plan lands as a pending decision in My Decisions.
+- **Glossary `?` tooltips** — "AI credits" explains the ACU term and the
+  held→used lifecycle in place, no separate docs page needed.
+
+Verified: `npm run typecheck` clean, `npm test` 164/164, `npm run build` clean.
+
+Open follow-ups: agent-usage low-credit threshold is hardcoded at 20%;
+Studio task view could get the same tab treatment; i18n remains English-only.

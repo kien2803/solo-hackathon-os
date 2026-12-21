@@ -17,6 +17,7 @@ export default function StudioPage() {
   const { currentProjectId, tasks, executions, agents, refreshProject } = useApp();
   const [sel, setSel] = useState<Sel | null>(null);
   const [session, setSession] = useState<ExecutionSession | null>(null);
+  const [sessionTab, setSessionTab] = useState<'summary' | 'changes' | 'checks' | 'technical'>('summary');
   const [verifyCmds, setVerifyCmds] = useState<string[]>([]);
   const [verifyCmd, setVerifyCmd] = useState('');
   const [msg, setMsg] = useState('');
@@ -50,6 +51,9 @@ export default function StudioPage() {
     const iv = setInterval(load, 4000);
     return () => { dead = true; clearInterval(iv); };
   }, [sel?.kind, sel?.id]);
+
+  // A newly-selected session always opens on the summary tab.
+  useEffect(() => { setSessionTab('summary'); }, [sel?.id]);
 
   const task = sel?.kind === 'task' ? tasks.find(t => t.id === sel.id) ?? null : null;
   const focusAgent = useMemo(() => {
@@ -154,25 +158,78 @@ export default function StudioPage() {
               </div>
             )}
 
-            <div className="card"><h3>Instructions</h3>
-              <pre className="mono-block">{session.instructions}</pre></div>
+            <div className="toolbar" style={{ marginBottom: 10 }}>
+              {(['summary', 'changes', 'checks', 'technical'] as const).map(t => (
+                <button key={t} className={sessionTab === t ? 'primary' : ''}
+                  onClick={() => setSessionTab(t)}>
+                  {{ summary: 'Summary', changes: 'Code changes', checks: 'Checks', technical: 'Technical' }[t]}
+                </button>
+              ))}
+            </div>
 
-            {session.resultSummary && (
-              <div className="card"><h3>What the AI worker produced</h3>
-                <pre className="mono-block">{session.resultSummary}</pre></div>
+            {sessionTab === 'summary' && (
+              <>
+                <div className="card">
+                  <h3>Result</h3>
+                  {session.resultSummary
+                    ? <pre className="mono-block">{session.resultSummary}</pre>
+                    : <div className="dim">
+                        {active.includes(session.status)
+                          ? 'The worker is still going — results land here when it finishes.'
+                          : 'No result was reported.'}
+                      </div>}
+                </div>
+                <div className="card">
+                  <h3>What this worker was asked to do</h3>
+                  <pre className="mono-block">{session.instructions}</pre>
+                </div>
+              </>
             )}
-            {session.diffSummary && (
-              <DiffViewer text={session.diffSummary} title="Diff summary" />
+
+            {sessionTab === 'changes' && (
+              <>
+                {session.diffSummary
+                  ? <DiffViewer text={session.diffSummary} title="Code changes" />
+                  : <div className="card dim">No code changes reported.</div>}
+                {session.worktree && (
+                  <div className="card"><h3>Workspace</h3>
+                    <span className="mono">{session.worktree}</span></div>
+                )}
+              </>
             )}
-            {session.verifyCommand && (
-              <div className="card"><h3>Verify — {session.verifyCommand}
-                <span className={`badge ${session.verifyStatus}`} style={{ marginLeft: 8 }}>
-                  {session.verifyStatus}</span></h3>
-                <pre className="mono-block">{session.verifyOutput || '(no output)'}</pre></div>
+
+            {sessionTab === 'checks' && (
+              <>
+                {session.verifyCommand ? (
+                  <div className="card"><h3>Verify — {session.verifyCommand}
+                    <span className={`badge ${session.verifyStatus}`} style={{ marginLeft: 8 }}>
+                      {session.verifyStatus}</span></h3>
+                    <pre className="mono-block">{session.verifyOutput || '(no output)'}</pre></div>
+                ) : (
+                  <div className="card dim">
+                    No checks run yet{session.worktree && verifyCmds.length > 0
+                      ? ' — pick a command above and press Verify.'
+                      : '.'}
+                  </div>
+                )}
+              </>
             )}
-            {session.worktree && (
-              <div className="card"><h3>Worktree</h3>
-                <span className="mono">{session.worktree}</span></div>
+
+            {sessionTab === 'technical' && (
+              <div className="card"><h3>Raw session record</h3>
+                <pre className="mono-block">{JSON.stringify({
+                  id: session.id,
+                  dispatchId: session.dispatchId,
+                  runId: session.runId,
+                  agentId: session.agentId,
+                  taskId: session.taskId,
+                  backend: session.backend,
+                  status: session.status,
+                  repoId: session.repoId,
+                  worktree: session.worktree,
+                  createdAt: session.createdAt,
+                  updatedAt: session.updatedAt,
+                }, null, 2)}</pre></div>
             )}
           </div>
         )}

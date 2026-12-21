@@ -74,6 +74,7 @@ export default function Dashboard() {
   const [repos, setRepos] = useState<import('@shos/shared').ProjectRepository[]>([]);
   const [execCfg, setExecCfg] = useState<Awaited<ReturnType<typeof api.execConfig>> | null>(null);
   const [agentUsage, setAgentUsage] = useState<import('@shos/shared').AgentUsageSummary[]>([]);
+  const [usageRecords, setUsageRecords] = useState<import('@shos/shared').UsageRecord[]>([]);
   const [repoForm, setRepoForm] = useState({ name: '', kind: 'git_remote' as 'local_path' | 'git_remote', locator: '' });
   const [setupErr, setSetupErr] = useState('');
 
@@ -82,6 +83,7 @@ export default function Dashboard() {
     api.listRepositories(currentProjectId).then(setRepos).catch(() => {});
     api.execConfig().then(setExecCfg).catch(() => {});
     api.agentUsage(currentProjectId).then(setAgentUsage).catch(() => {});
+    api.projectUsage(currentProjectId).then(u => setUsageRecords(u.records)).catch(() => {});
   };
 
   useEffect(() => {
@@ -186,6 +188,39 @@ export default function Dashboard() {
         )}
       </section>
       {message && <div className="success-note" role="status">{message}</div>}
+
+      {(() => {
+        // "Today" digest — real counts only, no projections.
+        const today = new Date().toISOString().slice(0, 10);
+        const doneToday = tasks.filter(t =>
+          t.status === 'completed' && t.updatedAt?.startsWith(today)).length;
+        const creditsToday = usageRecords
+          .filter(r => r.kind === 'devin_acu' && r.metricSource === 'actual' && r.createdAt.startsWith(today))
+          .reduce((n, r) => n + (r.units ?? 0), 0);
+        const runningWorkers = executions.filter(s =>
+          ['dispatched', 'running'].includes(s.status)).length;
+        const lowAgents = agentUsage.filter(a =>
+          a.allocatedAcu != null && a.remainingAcu != null && a.remainingAcu <= a.allocatedAcu * 0.2);
+        if (!doneToday && !creditsToday && !runningWorkers && !stats.pendingApprovals && !lowAgents.length) return null;
+        return (
+          <div className="card" style={{ marginBottom: 14 }}>
+            <div className="eyebrow">TODAY</div>
+            <div className="row-line" style={{ flexWrap: 'wrap', gap: 14 }}>
+              {doneToday > 0 && <span><b>{doneToday}</b> task(s) done</span>}
+              {creditsToday > 0 && <span><b>{creditsToday}</b> AI credits used</span>}
+              {runningWorkers > 0 && <span><b>{runningWorkers}</b> AI worker(s) running</span>}
+              {stats.pendingApprovals > 0 && (
+                <span><b>{stats.pendingApprovals}</b> decision(s) waiting <Link to="/approvals">→</Link></span>
+              )}
+              {lowAgents.map(a => (
+                <span key={a.agentId} className="dim warn">
+                  {a.agentName} is low on credits ({a.remainingAcu} left) <Link to="/usage">→</Link>
+                </span>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       <div className="grid cols-4 overview-stats">
         <div className="card"><div className="stat">{stats.active}</div><div className="stat-label">Open tasks</div></div>

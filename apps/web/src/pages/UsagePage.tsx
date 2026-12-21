@@ -152,7 +152,9 @@ export default function UsagePage() {
         ) : <div className="dim">loading…</div>}
       </div>
 
-      <h2>AI credits per agent</h2>
+      <h2 title="AI credits are Devin's billing units (ACU). 'Held' is reserved for running work — it becomes 'Used' once Devin confirms the real spend, or is released if the run fails.">
+        AI credits per agent <span className="dim" style={{ fontSize: 12, cursor: 'help' }}>?</span>
+      </h2>
       <div className="card">
         <table className="table">
           <thead>

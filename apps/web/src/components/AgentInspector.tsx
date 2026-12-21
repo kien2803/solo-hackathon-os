@@ -108,7 +108,9 @@ export default function AgentInspector({ agent }: { agent: Agent | null }) {
       </div>
 
       <div className="inspector-section">
-        <h4>AI credits</h4>
+        <h4 title="AI credits are Devin's billing units (ACU). The budget you set here is yours — it caps how much of the shared account this agent may spend.">
+          AI credits <span className="dim" style={{ cursor: 'help' }}>?</span>
+        </h4>
         {usage && (
           <>
             <CreditBar used={usage.usedAcu} budget={usage.allocatedAcu} held={usage.reservedAcu} />

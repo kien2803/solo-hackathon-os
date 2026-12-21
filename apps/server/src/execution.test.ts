@@ -7,6 +7,7 @@ import { waitForRun } from './test-utils.js';
 import type { FastifyInstance } from 'fastify';
 import type { LLMProvider, LLMResponse } from './runtime/providers/types.js';
 import type { EvidenceItem, ExecutionSession, Artifact } from '@shos/shared';
+import type { ExecutionBridge, StopOutcome } from './runtime/exec/bridge.js';
 
 // M10+M11+M12 — execution bridge, research tools, build & verify.
 // Tests run on the default `demo` exec backend + demo research provider:
@@ -33,17 +34,18 @@ let app: FastifyInstance;
 let scripted: ScriptedProvider;
 let useScripted = false;
 let execBackend: 'demo' | 'orca' | 'disabled' = 'demo';
+let bridgeOverride: ExecutionBridge | undefined;
 
 function makeApp() {
   return buildApp(dir, { baseUrl: null, apiKey: null, model: null },
     useScripted ? scripted : undefined,
     { exec: {
       backend: execBackend,
-      orcaBin: 'orca', orcaAgent: 'codex',
+      orcaBin: 'orca', orcaAgent: 'codex', orcaRepo: dir,
       dispatchTimeoutMs: 5_000, pollTimeoutMs: 5_000,
       verifyCommands: ['npm test', 'git status --porcelain'],
       verifyTimeoutMs: 10_000,
-    } });
+    }, bridge: bridgeOverride });
 }
 
 beforeEach(async () => {
@@ -57,13 +59,17 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
   useScripted = false;
   execBackend = 'demo';
+  bridgeOverride = undefined;
 });
 
 // Rebuild the app on the same data dir with different wiring — same
 // pattern as evidence.test.ts's scripted-provider tests.
-async function rebuild(opts: { scripted?: boolean; backend?: typeof execBackend }) {
+async function rebuild(opts: {
+  scripted?: boolean; backend?: typeof execBackend; bridge?: ExecutionBridge;
+}) {
   useScripted = opts.scripted ?? useScripted;
   execBackend = opts.backend ?? execBackend;
+  bridgeOverride = opts.bridge ?? bridgeOverride;
   await app.close();
   app = makeApp();
   await app.ready();
@@ -266,5 +272,45 @@ describe('research tools (M11)', () => {
       (s: { kind: string; detail: { tool?: string } }) => s.kind === 'tool_result' && s.detail.tool === 'research.fetch');
     expect(step.detail.ok).toBe(false);
     expect(step.detail.error).toContain('http');
+  });
+});
+
+// Phase 0 — honest cancellation: a backend that can only fence (abandon)
+// must never be reported as a confirmed stop.
+describe('execution cancel semantics (Phase 0)', () => {
+  class AbandonOnlyBridge implements ExecutionBridge {
+    name = 'abandon-only';
+    isDemo = false;
+    async dispatch(input: { sessionId: string }) {
+      return {
+        dispatchId: `fake-${input.sessionId}`,
+        runId: 'fake-run', worktree: null, worktreeId: null,
+      };
+    }
+    async status(): Promise<'running'> { return 'running'; }
+    async collect() { return { output: '', diffSummary: '' }; }
+    async stop(): Promise<StopOutcome> { return 'abandoned'; }
+  }
+
+  it('cancel records stopOutcome=abandoned — unconfirmed stop is never claimed', async () => {
+    await rebuild({ bridge: new AbandonOnlyBridge() });
+    const p = await createProject();
+    const task = await createTask(p.id);
+
+    const res = await call('POST', `/api/tasks/${task.id}/delegate`, { instructions: 'x' });
+    expect(res.status).toBe(201);
+    const session = res.body as ExecutionSession;
+
+    const cancelled = (await call('POST', `/api/executions/${session.id}/cancel`)).body as ExecutionSession;
+    expect(cancelled.status).toBe('cancelled');
+
+    const events = (await call('GET', `/api/projects/${p.id}/events`)).body as Array<{
+      type: string; message: string; data?: string;
+    }>;
+    const cancelEvent = events.find(e => e.type === 'execution.cancelled');
+    expect(cancelEvent).toBeTruthy();
+    expect(JSON.parse(cancelEvent!.data ?? '{}').stopOutcome).toBe('abandoned');
+    expect(cancelEvent!.message).toContain('unconfirmed');
+    expect(cancelEvent!.message).not.toContain('worker stopped');
   });
 });

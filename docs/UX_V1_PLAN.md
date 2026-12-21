@@ -1,4 +1,4 @@
-# Solo Hackathon OS — UX V1
+# Base Solutions — UX V1
 
 ## Product goal
 

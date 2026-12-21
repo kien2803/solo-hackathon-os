@@ -49,7 +49,7 @@ export function buildApp(
     return reply.code(500).send({ error: 'Internal server error', code: 'INTERNAL' });
   });
 
-  app.get('/api/health', async () => ({ ok: true, service: 'solo-hackathon-os' }));
+  app.get('/api/health', async () => ({ ok: true, service: 'base-solutions' }));
 
   registerProjectRoutes(app, services);
   registerTaskRoutes(app, services);

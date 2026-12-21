@@ -7,7 +7,7 @@ const app = buildApp(config.dataDir, config.llm, undefined, {
 });
 
 app.listen({ port: config.port, host: '127.0.0.1' }).then(() => {
-  console.log(`Solo Hackathon OS server → http://127.0.0.1:${config.port}`);
+  console.log(`Base Solutions server → http://127.0.0.1:${config.port}`);
   console.log(`Data dir: ${config.dataDir}`);
 }).catch(err => {
   console.error(err);

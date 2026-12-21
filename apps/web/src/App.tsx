@@ -37,7 +37,7 @@ export default function App() {
   return (
     <div className="layout">
       <aside className="sidebar">
-        <div className="brand">Solo Hackathon <span>OS</span><small>Build with your AI team</small></div>
+        <div className="brand">Base <span>Solutions</span><small>Build with your AI team</small></div>
         <nav aria-label="Main navigation">
           {NAV.map(n => (
             <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => isActive ? 'active' : ''}>

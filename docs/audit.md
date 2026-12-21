@@ -2,7 +2,7 @@
 
 Date: 2026-12-19. Scope: reference repo `Agent Engineering Academy`
 (`C:\Users\ASUSZenbook\orca\projects\Agent Engineering Academy`) and the
-requirements in the Solo Hackathon OS master prompt.
+requirements in the Base Solutions master prompt.
 
 ## Reference repo: Agent Engineering Academy
 

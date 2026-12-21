@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import type { ExecConfig } from '../../config.js';
 import { DomainError } from '../../domain/errors.js';
 import type { ExecutionSession } from '@shos/shared';
@@ -15,10 +16,17 @@ import type { ExecutionSession } from '@shos/shared';
 //   real repo.
 // - Every external command is bounded by a timeout and returns parsed
 //   JSON or an error — no free-form shell strings reach the CLI.
+// - Cancellation distinguishes "confirmed stopped" from "abandoned" —
+//   unconfirmed termination is never reported as confirmed.
 
 export interface DispatchOutcome {
   dispatchId: string | null;
+  /** Orca Run id (namespace/inbox the dispatch reports into). */
+  runId: string | null;
+  /** Filesystem path of the worker's checkout — cwd for verify commands. */
   worktree: string | null;
+  /** Full `repoId::path` worktree selector, for future cleanup. */
+  worktreeId: string | null;
 }
 
 export type BridgeSessionStatus =
@@ -35,58 +43,112 @@ export interface CollectedResult {
   diffSummary: string;
 }
 
+/** How the worker actually ended — cancel() records this honestly. */
+export type StopOutcome =
+  | 'stopped'    // confirmed terminated (or nothing was running)
+  | 'abandoned'; // fenced, but the process may still be alive
+
 export interface ExecutionBridge {
   name: string;
   isDemo: boolean;
-  dispatch(input: { sessionId: string; title: string; instructions: string; projectDir: string }):
-    Promise<DispatchOutcome>;
+  dispatch(input: {
+    sessionId: string; title: string; instructions: string; projectDir: string;
+  }): Promise<DispatchOutcome>;
   status(session: ExecutionSession): Promise<BridgeSessionStatus>;
   collect(session: ExecutionSession): Promise<CollectedResult>;
-  stop(session: ExecutionSession): Promise<void>;
+  stop(session: ExecutionSession): Promise<StopOutcome>;
 }
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
-interface CliResult { stdout: string; stderr: string }
+interface CliResult { code: number; stdout: string; stderr: string }
 
-function cli(bin: string, args: string[], timeoutMs: number): Promise<CliResult> {
+/** execFile wrapper — resolves even on nonzero exit so callers can read
+ *  Orca's structured failure receipts (worker-start reports `state` and
+ *  residual resources in JSON before exiting 1). */
+function run(bin: string, args: string[], timeoutMs: number): Promise<CliResult> {
   return new Promise((resolve, reject) => {
-    execFile(bin, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) {
-        const detail = (stderr || err.message || '').trim().slice(0, 400);
-        reject(new DomainError('EXEC_BACKEND_ERROR',
-          `orca command failed${detail ? `: ${detail}` : ''}`, 502));
-        return;
-      }
-      resolve({ stdout, stderr });
-    });
+    execFile(bin, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err && err.code === undefined) {
+          // spawn failure / timeout — no CLI output to parse
+          const detail = (stderr || err.message || '').trim().slice(0, 400);
+          reject(new DomainError('EXEC_BACKEND_ERROR',
+            `orca command failed${detail ? `: ${detail}` : ''}`, 502));
+          return;
+        }
+        resolve({ code: (err?.code as number) ?? 0, stdout, stderr });
+      });
   });
 }
 
-function parseJson<T>(raw: string): T {
-  const trimmed = raw.trim();
-  // CLI may print warnings before the JSON payload — take the last
-  // balanced object-ish segment.
-  const start = trimmed.indexOf('{');
-  const altStart = trimmed.indexOf('[');
-  const idx = start === -1 ? altStart : altStart === -1 ? start : Math.min(start, altStart);
-  if (idx === -1) throw new DomainError('EXEC_BACKEND_ERROR', 'orca returned no JSON payload', 502);
-  try {
-    return JSON.parse(trimmed.slice(idx)) as T;
-  } catch (e) {
-    throw new DomainError('EXEC_BACKEND_ERROR',
-      `orca returned malformed JSON: ${(e as Error).message}`, 502);
-  }
+/** Orca CLI envelope: {id, ok, result|error, _meta}. Unwraps `result` and
+ *  surfaces the structured error when `ok` is false. */
+function cliJson<T>(bin: string, args: string[], timeoutMs: number): Promise<T> {
+  return run(bin, args, timeoutMs).then(r => {
+    const trimmed = r.stdout.trim();
+    const start = trimmed.indexOf('{');
+    if (start === -1) {
+      throw new DomainError('EXEC_BACKEND_ERROR',
+        `orca returned no JSON payload${r.stderr ? `: ${r.stderr.slice(0, 200)}` : ''}`, 502);
+    }
+    let doc: { ok?: boolean; result?: T; error?: { code?: string; message?: string; data?: unknown } };
+    try {
+      doc = JSON.parse(trimmed.slice(start));
+    } catch (e) {
+      throw new DomainError('EXEC_BACKEND_ERROR',
+        `orca returned malformed JSON: ${(e as Error).message}`, 502);
+    }
+    if (doc.ok === false) {
+      const code = doc.error?.code ?? 'orca_error';
+      const retry = (doc.error?.data as { orchestrationRequestId?: string } | undefined)
+        ?.orchestrationRequestId;
+      throw new DomainError('EXEC_BACKEND_ERROR',
+        `orca ${code}: ${doc.error?.message ?? 'command failed'}` +
+        (retry ? ` (retry with --retry-request ${retry})` : ''), 502);
+    }
+    return doc.result as T;
+  });
 }
 
 function runGit(worktree: string, args: string[], timeoutMs = 15_000): Promise<CliResult> {
-  return cli('git', ['-C', worktree, ...args], timeoutMs);
+  return run('git', ['-C', worktree, ...args], timeoutMs);
 }
 
 // ── Orca bridge ────────────────────────────────────────────────────────────
-// Flow: `orchestration task-create` → `worker-start` (supervised agent in
-// its own worktree) → `worker-show` for status → `worker-read` for output
-// → `worker-release`/`worker-stop` for cleanup.
+// Verified against the live `orca orchestration` contract (v1.4.191):
+//   run-create --objective            → result.run.id
+//   task-create --spec --run          → result.task.id
+//   worker-start --task --worktree --agent --repo --setup --run
+//                                   → result.dispatchId + effects[]
+//   worker-show --dispatch            → result.dispatch.status / result.worker.*
+//   worker-read --dispatch            → result rows/text
+//   worker-stop    — fence + confirmed stop of the supervised terminal
+//   worker-abandon — fence WITHOUT claiming the process stopped
+//   worker-release — post-completion terminal cleanup (settled only)
+
+interface OrcaEffect { kind?: string; action?: string; id?: string }
+
+interface OrcaWorkerStartResult {
+  runId?: string;
+  taskId?: string;
+  dispatchId?: string;
+  state?: string;
+  stage?: string;
+  failedStage?: string;
+  lastError?: string;
+  effects?: OrcaEffect[];
+  residualResources?: OrcaEffect[];
+}
+
+function worktreeFromEffects(effects: OrcaEffect[] | undefined):
+  { worktree: string | null; worktreeId: string | null } {
+  const eff = (effects ?? []).find(e => e.kind === 'worktree' && e.id);
+  if (!eff?.id) return { worktree: null, worktreeId: null };
+  const id = eff.id; // "repoId::C:/abs/path"
+  const sep = id.indexOf('::');
+  return { worktree: sep >= 0 ? id.slice(sep + 2) : id, worktreeId: id };
+}
 
 export class OrcaBridge implements ExecutionBridge {
   name = 'orca';
@@ -94,90 +156,115 @@ export class OrcaBridge implements ExecutionBridge {
 
   constructor(private cfg: ExecConfig) {}
 
+  private orca<T>(args: string[], timeoutMs: number): Promise<T> {
+    return cliJson<T>(this.cfg.orcaBin, args, timeoutMs);
+  }
+
   async dispatch(input: {
     sessionId: string; title: string; instructions: string; projectDir: string;
   }): Promise<DispatchOutcome> {
-    // 1) Register the work item with the Orca orchestrator.
-    const created = await cli(this.cfg.orcaBin, [
+    const requestId = randomUUID();
+
+    // 1) A Run is the durable namespace + coordinator inbox the worker's
+    //    lifecycle messages route into. One Run per dispatch keeps each
+    //    session's provenance isolated.
+    const runRes = await this.orca<{ run?: { id?: string } }>([
+      'orchestration', 'run-create',
+      '--objective', `Base Solutions session ${input.sessionId}: ${input.title.slice(0, 120)}`,
+      '--json',
+    ], this.cfg.dispatchTimeoutMs);
+    const runId = runRes.run?.id ?? null;
+    if (!runId) {
+      throw new DomainError('EXEC_BACKEND_ERROR', 'orca run-create returned no run id', 502);
+    }
+
+    // 2) Register the work item inside that Run.
+    const taskRes = await this.orca<{ task?: { id?: string } }>([
       'orchestration', 'task-create',
       '--spec', input.instructions,
       '--task-title', input.title.slice(0, 80),
       '--display-name', `shos-${input.sessionId}`,
+      '--run', runId,
+      '--retry-request', `${requestId}:task`,
       '--json',
     ], this.cfg.dispatchTimeoutMs);
-    const task = parseJson<{ id?: string; task?: { id?: string } }>(created.stdout);
-    const orcaTaskId = task.id ?? task.task?.id;
+    const orcaTaskId = taskRes.task?.id;
     if (!orcaTaskId) {
       throw new DomainError('EXEC_BACKEND_ERROR', 'orca task-create returned no task id', 502);
     }
 
-    // 2) Start a supervised coding worker in a new top-level worktree of
-    //    the current repo context.
-    const started = await cli(this.cfg.orcaBin, [
+    // 3) Start a supervised coding worker in a new top-level worktree.
+    //    worker-start exits 0 only for `ready`; a failed start still emits
+    //    a JSON receipt (state/failedStage/residualResources) that must not
+    //    be swallowed — the worktree + terminal may exist even on failure.
+    const args = [
       'orchestration', 'worker-start',
       '--task', orcaTaskId,
+      '--run', runId,
       '--agent', this.cfg.orcaAgent,
       '--worktree', 'new-top-level',
       '--name', `shos-exec-${input.sessionId}`,
-      '--setup', 'inherit',
+      '--repo', `path:${input.projectDir || this.cfg.orcaRepo}`,
+      '--setup', 'run',
+      '--retry-request', `${requestId}:worker`,
       '--json',
-    ], this.cfg.dispatchTimeoutMs);
-    const worker = parseJson<{
-      dispatch?: { id?: string };
-      dispatchId?: string;
-      worktree?: { path?: string } | string;
-    }>(started.stdout);
-    const dispatchId = worker.dispatch?.id ?? worker.dispatchId ?? null;
-    const worktree = typeof worker.worktree === 'string'
-      ? worker.worktree
-      : worker.worktree?.path ?? null;
-    if (!dispatchId) {
-      throw new DomainError('EXEC_BACKEND_ERROR', 'orca worker-start returned no dispatch id', 502);
+    ];
+    const res = await run(this.cfg.orcaBin, args, this.cfg.dispatchTimeoutMs);
+    let receipt: { ok?: boolean; result?: OrcaWorkerStartResult; error?: { code?: string; message?: string } };
+    try {
+      const start = res.stdout.trim().indexOf('{');
+      receipt = start >= 0 ? JSON.parse(res.stdout.trim().slice(start)) : {};
+    } catch {
+      receipt = {};
     }
-    return { dispatchId, worktree };
+    const worker = receipt.result ?? {};
+    const { worktree, worktreeId } = worktreeFromEffects(worker.effects ?? worker.residualResources);
+    if (receipt.ok === false || !worker.dispatchId || worker.state === 'failed') {
+      const residuals = (worker.residualResources ?? []).length
+        ? ` — residual resources: ${(worker.residualResources ?? [])
+            .map(r => `${r.kind}:${r.action}`).join(', ')} (session ${input.sessionId}, dispatch ${worker.dispatchId ?? 'none'})`
+        : '';
+      throw new DomainError('EXEC_BACKEND_ERROR',
+        `orca worker-start ${worker.state ?? receipt.error?.code ?? 'failed'}` +
+        `${worker.failedStage ? ` at ${worker.failedStage}` : ''}` +
+        `${worker.lastError ? `: ${worker.lastError}` : receipt.error?.message ? `: ${receipt.error.message}` : ''}` +
+        residuals, 502);
+    }
+    return { dispatchId: worker.dispatchId, runId, worktree, worktreeId };
   }
 
   async status(session: ExecutionSession): Promise<BridgeSessionStatus> {
     if (!session.dispatchId) return 'unknown';
-    let out: CliResult;
+    let info: {
+      dispatch?: { status?: string };
+      worker?: { state?: string; stage?: string; last_error?: string };
+    };
     try {
-      out = await cli(this.cfg.orcaBin, [
+      info = await this.orca([
         'orchestration', 'worker-show', '--dispatch', session.dispatchId, '--json',
       ], this.cfg.pollTimeoutMs);
     } catch {
       return 'unknown';
     }
-    let info: Record<string, unknown>;
-    try {
-      info = parseJson<Record<string, unknown>>(out.stdout);
-    } catch {
-      return 'unknown';
-    }
-    const haystack = JSON.stringify(info).toLowerCase();
-    // Orca reports task/worker state in several shapes — prefer explicit
-    // fields, then fall back to keyword matching on the JSON document.
-    const taskStatus = String(
-      (info.task as Record<string, unknown> | undefined)?.status ?? info.status ?? '',
-    ).toLowerCase();
-    if (/(done|complete|success|merged)/.test(taskStatus)) return 'done';
-    if (/(fail|error|abandon|stop)/.test(taskStatus)) return 'failed';
-    if (/(working|running|active|dispatched|ready|busy)/.test(taskStatus)) return 'running';
-    if (/"(done|completed|success)"/.test(haystack)) return 'done';
-    if (/"(failed|error|stopped|abandoned)"/.test(haystack)) return 'failed';
+    const d = (info.dispatch?.status ?? '').toLowerCase();
+    const w = (info.worker?.state ?? '').toLowerCase();
+    if (/(completed|done|succeeded)/.test(d) || /completed/.test(w)) return 'done';
+    if (/(failed|stopped|abandoned|revoked)/.test(d) || /(failed|stopped|abandoned)/.test(w)) return 'failed';
+    if (/outcome_unknown/.test(d) || /outcome_unknown/.test(w)) return 'unknown';
+    if (/(ready|dispatched|running|working|pending|active)/.test(d + w)) return 'running';
     return 'running';
   }
 
   async collect(session: ExecutionSession): Promise<CollectedResult> {
     let output = '';
     if (session.dispatchId) {
-      const read = await cli(this.cfg.orcaBin, [
+      const doc = await this.orca<{ rows?: unknown; text?: string; output?: string; source?: string }>([
         'orchestration', 'worker-read', '--dispatch', session.dispatchId,
         '--limit', '400', '--json',
       ], this.cfg.pollTimeoutMs);
-      const doc = parseJson<{ rows?: unknown; text?: string; output?: string }>(read.stdout);
       output = doc.text ?? doc.output
         ?? (Array.isArray(doc.rows) ? doc.rows.map(r => typeof r === 'string' ? r : JSON.stringify(r)).join('\n') : '')
-        ?? read.stdout;
+        ?? JSON.stringify(doc);
       output = output.slice(-24_000);
     }
 
@@ -192,16 +279,39 @@ export class OrcaBridge implements ExecutionBridge {
         }
       } catch { /* worktree may not be a git repo — diff stays empty */ }
     }
+
+    // Post-completion cleanup: release the settled worker's terminal.
+    // Best-effort — a failed release must not lose the collected result.
+    if (session.dispatchId) {
+      try {
+        await this.orca([
+          'orchestration', 'worker-release', '--dispatch', session.dispatchId, '--json',
+        ], this.cfg.pollTimeoutMs);
+      } catch { /* worker-release after settle is cleanup, not correctness */ }
+    }
     return { output, diffSummary: diffSummary.slice(-8_000) };
   }
 
-  async stop(session: ExecutionSession): Promise<void> {
-    if (!session.dispatchId) return;
+  /**
+   * Try a confirmed stop first; if Orca can't prove the terminal died,
+   * fall back to fencing (abandon) — the caller records which happened,
+   * so an unconfirmed termination is never reported as confirmed.
+   */
+  async stop(session: ExecutionSession): Promise<StopOutcome> {
+    if (!session.dispatchId) return 'stopped';
     try {
-      await cli(this.cfg.orcaBin, [
+      await this.orca([
         'orchestration', 'worker-stop', '--dispatch', session.dispatchId, '--json',
       ], this.cfg.pollTimeoutMs);
-    } catch { /* stopping is best-effort; the session is marked cancelled anyway */ }
+      return 'stopped';
+    } catch {
+      try {
+        await this.orca([
+          'orchestration', 'worker-abandon', '--dispatch', session.dispatchId, '--json',
+        ], this.cfg.pollTimeoutMs);
+      } catch { /* even fencing is best-effort at this point */ }
+      return 'abandoned';
+    }
   }
 }
 
@@ -221,7 +331,11 @@ export class DemoExecutionBridge implements ExecutionBridge {
   async dispatch(input: { sessionId: string; instructions: string }): Promise<DispatchOutcome> {
     this.startedAt.set(input.sessionId, Date.now());
     this.instructions.set(input.sessionId, input.instructions);
-    return { dispatchId: `demo-dispatch-${input.sessionId}`, worktree: null };
+    return {
+      dispatchId: `demo-dispatch-${input.sessionId}`,
+      runId: 'demo-run',
+      worktree: null, worktreeId: null,
+    };
   }
 
   async status(session: ExecutionSession): Promise<BridgeSessionStatus> {
@@ -243,7 +357,7 @@ export class DemoExecutionBridge implements ExecutionBridge {
     };
   }
 
-  async stop(): Promise<void> { /* nothing running to stop */ }
+  async stop(): Promise<StopOutcome> { return 'stopped'; }
 }
 
 // ── Disabled bridge ────────────────────────────────────────────────────────
@@ -257,7 +371,7 @@ export class DisabledExecutionBridge implements ExecutionBridge {
   }
   async status(): Promise<BridgeSessionStatus> { return 'unknown'; }
   async collect(): Promise<CollectedResult> { return { output: '', diffSummary: '' }; }
-  async stop(): Promise<void> { /* noop */ }
+  async stop(): Promise<StopOutcome> { return 'stopped'; }
 }
 
 export function resolveExecutionBridge(cfg: ExecConfig): ExecutionBridge {

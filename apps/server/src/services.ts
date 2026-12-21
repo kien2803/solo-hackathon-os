@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { ExecConfig, LlmConfig, SearchConfig } from './config.js';
+import { repoRoot } from './config.js';
 import { EventLog } from './domain/event-log.js';
 import { AgentRegistry } from './domain/agents.js';
 import { ProjectService } from './domain/projects.js';
@@ -39,7 +40,7 @@ export interface Services {
 
 const DEFAULT_EXEC: ExecConfig = {
   backend: 'demo', // tests/dev default to the honest simulator; prod sets SHOS_EXEC_BACKEND
-  orcaBin: 'orca', orcaAgent: 'codex',
+  orcaBin: 'orca', orcaAgent: 'codex', orcaRepo: repoRoot,
   dispatchTimeoutMs: 120_000, pollTimeoutMs: 15_000,
   verifyCommands: ['npm test', 'npm run typecheck', 'npm run build',
     'git status --porcelain', 'git diff --stat'],

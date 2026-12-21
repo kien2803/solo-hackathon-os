@@ -20,3 +20,6 @@ Flag anything you want reversed.
 | 13 | Execution handoff via Orca CLI, server-side | Agents never get a shell: `execution.delegate` is a typed call; the server spawns `orca` workers; results return as artifacts + unverified evidence, approval gate unchanged | yes — `SHOS_EXEC_BACKEND` swap |
 | 14 | Async agent runs (202 + poll) | Blocking ~120 s requests break under real providers and Orca sessions; poll `GET /api/runs/:id` instead | yes — API shape unchanged |
 | 15 | External research behind `ResearchProvider` | Same pattern as LLMProvider: demo labels itself, Brave adapter behind env config; fetch is http/https-only and bounded | yes — config |
+| 16 | One Orca Run per execution session | Runs are the durable namespace/inbox; per-session keeps provenance isolated and cheap | yes — bridge detail |
+| 17 | `SHOS_EXEC_BACKEND` defaults to `demo` | Real execution is opt-in like a real LLM; a fresh checkout can't accidentally spawn Orca workers or fail loud | yes — env |
+| 18 | `cancel` records stop outcome honestly | `worker-stop` confirms termination; `worker-abandon` only fences — blueprint forbids reporting unconfirmed stops as confirmed | yes — event data |

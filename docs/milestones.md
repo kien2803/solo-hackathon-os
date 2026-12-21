@@ -62,7 +62,7 @@ the Evaluator; retry bounded at 3 (`RETRY_EXHAUSTED`). Covered by
 
 ## M5 — Dreamer Workflow Foundation ✅ done
 
-Solo Hackathon OS is now a Dreamer Product Execution OS: the team helps the
+Base Solutions is now a Dreamer Product Execution OS: the team helps the
 Human Lead move from an industry problem to a defensible proposal, scoped
 MVP, evidence, and a demo — see the upgrade spec
 (`docs/DREAMER_UPGRADE_PLAN.md` in the upgrade pack).
@@ -276,6 +276,60 @@ allowlisted checks and the result is visible on the session + evidence.
 
 **DoD:** a founder can watch the whole team, approve decisions, delegate
 and collect execution results from one screen.
+
+---
+
+## Blueprint V1 phases (docs/BLUEPRINT_V1.md)
+
+## Phase 0 — Baseline & integration hardening ✅ done
+
+- Real `orca orchestration` contract verified against runtime v1.4.191 —
+  the bridge now creates a **Run** (`run-create`), registers the Task in
+  it (`--run`), starts a supervised worker (`worker-start --repo path:…
+  --setup run`) and reads the `{ok, result}` envelope correctly (the old
+  code read the *request* id as the task id — dispatch could never have
+  worked).
+- `worker-stop` (confirmed) vs `worker-abandon` (fenced, unconfirmed) —
+  `cancel()` records `stopOutcome` in the event; unconfirmed termination
+  is never reported as confirmed. `worker-release` runs post-collect.
+- Session metadata extended (migration v7): `run_id`, `worktree_id`.
+- Env names unified under `SHOS_EXEC_*` (`SHOS_EXEC_ORCA_BIN/AGENT/REPO`);
+  backend default `demo`; mutating calls pass `--retry-request` for
+  idempotent recovery.
+
+## Phase 1 — Agent Skill Architecture (planned)
+
+Skills as versioned packs (`skills/agents/<id>/manifest.json` +
+`instructions.md` + workflows/templates/evaluations). Registry loads +
+checksums; resolver picks active packs per agent; effective tools =
+skill requirements ∩ `agent.capabilities` — skills never self-grant.
+
+## Phase 2 — Agent Chat (planned)
+
+`conversations` + `messages` tables; per-agent chat with context
+builder; convert conversation → task; link messages/tasks/artifacts.
+
+## Phase 3 — Team Collaboration (planned)
+
+Team Chat fed by events + handoffs + `agent_handoffs` table; Team
+Reporter (read-only) aggregates notable events into plain-language
+summaries on demand — never per-event LLM calls.
+
+## Phase 4 — Devin & Usage (planned)
+
+Devin v3 adapter (session create/poll/messages/terminate; credentials
+server-side; billed sessions need explicit approval); `usage_records`
+ledger + `budget_policies`; actual vs estimated vs unavailable metrics.
+
+## Phase 5 — Professional Workspace (planned)
+
+Three-panel layout, session detail, diff viewer, agent inspector;
+Orca worktrees/terminals reused — no IDE rebuild.
+
+## Phase 6 — Integration & regression (planned)
+
+E2E + provider-failure + permissions + persistence + budget tests;
+full suite green before release.
 
 ## Technical risks
 

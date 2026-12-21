@@ -2,7 +2,7 @@
 
 ## 1. Product direction
 
-Turn Solo Hackathon OS from a generic solo software-development command center into a **Dreamer Product Execution OS**. Its job is to help one human lead move from an industry problem to a defensible product proposal, a scoped MVP, evidence, and a convincing demo.
+Turn Base Solutions from a generic solo software-development command center into a **Dreamer Product Execution OS**. Its job is to help one human lead move from an industry problem to a defensible product proposal, a scoped MVP, evidence, and a convincing demo.
 
 It is not a platform whose first goal is autonomous agents coding everything. The current runtime exposes only three safe tools: list workspace files, read workspace files, and write registered artifacts. There is no source-code editing, shell, browser, or test-execution tool. The Builder Agent must therefore be honest: in the current implementation it can create implementation specs, tickets, and coding prompts; it cannot claim to have changed or tested source code. A later, explicitly permissioned code-editing integration can expand this boundary.
 

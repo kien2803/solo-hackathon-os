@@ -14,6 +14,7 @@ interface SessionRow {
   id: string; project_id: string; task_id: string | null; agent_id: string;
   backend: string; status: string; instructions: string;
   worktree: string | null; dispatch_id: string | null;
+  run_id: string | null; worktree_id: string | null;
   result_summary: string; diff_summary: string;
   verify_command: string; verify_status: string; verify_output: string;
   created_at: string; updated_at: string;
@@ -24,6 +25,7 @@ function toSession(r: SessionRow): ExecutionSession {
     id: r.id, projectId: r.project_id, taskId: r.task_id, agentId: r.agent_id,
     backend: r.backend, status: r.status as ExecutionStatus,
     instructions: r.instructions, worktree: r.worktree, dispatchId: r.dispatch_id,
+    runId: r.run_id, worktreeId: r.worktree_id,
     resultSummary: r.result_summary, diffSummary: r.diff_summary,
     verifyCommand: r.verify_command,
     verifyStatus: r.verify_status as ExecutionSession['verifyStatus'],
@@ -36,7 +38,7 @@ const ACTIVE: ExecutionStatus[] = ['dispatched', 'running', 'awaiting_collection
 const RESULT_PATH = (id: string) => `implementation/exec/${id}.md`;
 
 /**
- * ExecutionService — durable handoff between a Solo Hackathon OS task and
+ * ExecutionService — durable handoff between a Base Solutions task and
  * an external coding agent.
  *
  * Invariants preserved here:
@@ -104,6 +106,7 @@ export class ExecutionService {
       id, projectId: input.projectId, taskId: input.taskId ?? null,
       agentId: input.agentId, backend: this.bridge.name, status: 'dispatched',
       instructions: input.instructions, worktree: null, dispatchId: null,
+      runId: null, worktreeId: null,
       resultSummary: '', diffSummary: '',
       verifyCommand: '', verifyStatus: '', verifyOutput: '',
       createdAt: t, updatedAt: t,
@@ -122,7 +125,9 @@ export class ExecutionService {
       this.patch(id, {
         status: 'running',
         dispatchId: outcome.dispatchId,
+        runId: outcome.runId,
         worktree: outcome.worktree,
+        worktreeId: outcome.worktreeId,
       });
     } catch (e) {
       // Dispatch failure is a real outcome, not a hidden one — mark the
@@ -267,11 +272,17 @@ export class ExecutionService {
     if (!ACTIVE.includes(s.status)) {
       throw new DomainError('EXEC_STATE', `session is already ${s.status}`, 409);
     }
-    await this.bridge.stop(s);
+    // Honest termination: 'stopped' = Orca confirmed the supervised
+    // terminal died; 'abandoned' = fenced only — the process may still be
+    // running. Never report an unconfirmed stop as confirmed.
+    const outcome = await this.bridge.stop(s);
     this.patch(id, { status: 'cancelled' });
+    const confirmed = outcome === 'stopped';
     this.events.append(s.projectId, 'execution.cancelled', actor,
-      `Execution session ${id} cancelled`,
-      { taskId: s.taskId, data: { sessionId: id } });
+      confirmed
+        ? `Execution session ${id} cancelled — worker stopped`
+        : `Execution session ${id} cancelled — worker abandoned (stop unconfirmed, process may still be running)`,
+      { taskId: s.taskId, data: { sessionId: id, stopOutcome: outcome } });
     return this.get(id);
   }
 
@@ -282,26 +293,30 @@ export class ExecutionService {
   private insert(s: ExecutionSession): void {
     this.db.prepare(`
       INSERT INTO execution_sessions (id, project_id, task_id, agent_id, backend, status,
-        instructions, worktree, dispatch_id, result_summary, diff_summary,
+        instructions, worktree, dispatch_id, run_id, worktree_id, result_summary, diff_summary,
         verify_command, verify_status, verify_output, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(s.id, s.projectId, s.taskId, s.agentId, s.backend, s.status,
-      s.instructions, s.worktree, s.dispatchId, s.resultSummary, s.diffSummary,
+      s.instructions, s.worktree, s.dispatchId, s.runId, s.worktreeId,
+      s.resultSummary, s.diffSummary,
       s.verifyCommand, s.verifyStatus, s.verifyOutput, s.createdAt, s.updatedAt);
   }
 
   private patch(id: string, p: Partial<Pick<ExecutionSession,
-    'status' | 'worktree' | 'dispatchId' | 'resultSummary' | 'diffSummary' |
+    'status' | 'worktree' | 'dispatchId' | 'runId' | 'worktreeId' |
+    'resultSummary' | 'diffSummary' |
     'verifyCommand' | 'verifyStatus' | 'verifyOutput'>>): void {
     const cur = this.get(id);
     const next = { ...cur, ...p, updatedAt: now() };
     this.db.prepare(`
       UPDATE execution_sessions SET status = ?, worktree = ?, dispatch_id = ?,
+        run_id = ?, worktree_id = ?,
         result_summary = ?, diff_summary = ?, verify_command = ?,
         verify_status = ?, verify_output = ?, updated_at = ?
       WHERE id = ?
-    `).run(next.status, next.worktree, next.dispatchId, next.resultSummary,
-      next.diffSummary, next.verifyCommand, next.verifyStatus, next.verifyOutput,
+    `).run(next.status, next.worktree, next.dispatchId, next.runId, next.worktreeId,
+      next.resultSummary, next.diffSummary, next.verifyCommand,
+      next.verifyStatus, next.verifyOutput,
       next.updatedAt, id);
   }
 }

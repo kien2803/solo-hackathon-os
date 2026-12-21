@@ -246,7 +246,7 @@ export class WorkspaceManager {
           fs.writeFileSync(
             fp,
             file === 'overview.md'
-              ? `# ${projectName}\n\n_Project workspace — Solo Hackathon OS._\n`
+              ? `# ${projectName}\n\n_Project workspace — Base Solutions._\n`
               : content,
           );
         }

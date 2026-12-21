@@ -252,6 +252,16 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       WHERE id IN ('research','innovator') AND capabilities NOT LIKE '%research.web%';
     `,
   },
+  {
+    version: 7,
+    // Phase 0 (blueprint V1): persist backend namespace metadata — Orca
+    // Run id and the full worktree selector — so sessions keep provenance
+    // for future cleanup and multi-backend routing.
+    sql: `
+      ALTER TABLE execution_sessions ADD COLUMN run_id TEXT;
+      ALTER TABLE execution_sessions ADD COLUMN worktree_id TEXT;
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

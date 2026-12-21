@@ -26,6 +26,8 @@ export interface ExecConfig {
   backend: 'orca' | 'demo' | 'disabled';
   orcaBin: string;
   orcaAgent: string;
+  /** Repo selector for worker worktrees — default: the repo the server runs in. */
+  orcaRepo: string;
   dispatchTimeoutMs: number;
   pollTimeoutMs: number;
   verifyCommands: string[];
@@ -44,7 +46,9 @@ export interface SearchConfig {
 const DEFAULT_VERIFY_CMDS = 'npm test,npm run typecheck,npm run build,git status --porcelain,git diff --stat';
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
-  const backend = (env.SHOS_EXEC_BACKEND ?? 'orca') as ExecConfig['backend'];
+  // Default is the honest simulator — real execution is opt-in like a real
+  // LLM provider, so a fresh checkout can't silently pretend or fail loud.
+  const backend = (env.SHOS_EXEC_BACKEND ?? 'demo') as ExecConfig['backend'];
   return {
     port: Number(env.SHOS_PORT ?? 3210),
     dataDir: env.SHOS_DATA_DIR ?? path.join(repoRoot, 'data'),
@@ -54,9 +58,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       model: env.SHOS_LLM_MODEL ?? null,
     },
     exec: {
-      backend: ['orca', 'demo', 'disabled'].includes(backend) ? backend : 'orca',
-      orcaBin: env.SHOS_ORCA_BIN ?? 'orca',
-      orcaAgent: env.SHOS_ORCA_AGENT ?? 'codex',
+      backend: ['orca', 'demo', 'disabled'].includes(backend) ? backend : 'demo',
+      orcaBin: env.SHOS_EXEC_ORCA_BIN ?? 'orca',
+      orcaAgent: env.SHOS_EXEC_ORCA_AGENT ?? 'codex',
+      orcaRepo: env.SHOS_EXEC_ORCA_REPO ?? repoRoot,
       dispatchTimeoutMs: Number(env.SHOS_EXEC_DISPATCH_TIMEOUT_MS ?? 120_000),
       pollTimeoutMs: Number(env.SHOS_EXEC_POLL_TIMEOUT_MS ?? 15_000),
       verifyCommands: (env.SHOS_VERIFY_CMDS ?? DEFAULT_VERIFY_CMDS)

@@ -216,6 +216,10 @@ export interface ExecutionSession {
   instructions: string;
   worktree: string | null;
   dispatchId: string | null;
+  /** Backend run/namespace id — Orca Run id, Devin run id, etc. */
+  runId: string | null;
+  /** Backend worktree selector (`repoId::path` for Orca) for cleanup. */
+  worktreeId: string | null;
   resultSummary: string;
   diffSummary: string;
   verifyCommand: string;

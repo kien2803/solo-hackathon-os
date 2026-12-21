@@ -1,4 +1,4 @@
-# STATUS — Solo Hackathon OS
+# STATUS — Base Solutions (formerly Solo Hackathon OS)
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
@@ -79,8 +79,9 @@ typecheck + build clean.
   existing APIs — no new state.
 
 Env vars added: `SHOS_EXEC_BACKEND`, `SHOS_EXEC_ORCA_BIN`,
-`SHOS_EXEC_ORCA_AGENT`, `SHOS_SEARCH_PROVIDER`, `SHOS_SEARCH_API_KEY`,
-`SHOS_VERIFY_CMDS` — see `apps/server/src/config.ts`.
+`SHOS_EXEC_ORCA_AGENT`, `SHOS_EXEC_ORCA_REPO`, `SHOS_SEARCH_PROVIDER`,
+`SHOS_SEARCH_API_KEY`, `SHOS_VERIFY_CMDS` — see `apps/server/src/config.ts`.
+Default `SHOS_EXEC_BACKEND` is `demo` (real Orca workers are opt-in).
 
 **M9 adds the first-run setup guide** (`components/SetupGuide.tsx`):
 

@@ -1,4 +1,4 @@
-# Solo Hackathon OS
+# Base Solutions
 
 An AI-powered operating team for a solo product builder competing in **The
 Dreamer** track. You are the **Human Lead** — an Orchestrator plus specialized

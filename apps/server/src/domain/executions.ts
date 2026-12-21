@@ -100,6 +100,12 @@ export class ExecutionService {
     if (!input.instructions.trim()) {
       throw new DomainError('BAD_INPUT', 'delegation instructions are required');
     }
+    // Idempotency first: retrying a delegation for a task that already
+    // has a live session returns that session — never a billing error.
+    if (input.taskId) {
+      const existing = this.activeForTask(input.taskId);
+      if (existing) return existing;
+    }
     // Blueprint V1 §3.5: a billed Devin session needs a visible Founder
     // confirmation and passes the budget guard before it can start.
     if (this.bridge.name === 'devin') {
@@ -110,10 +116,6 @@ export class ExecutionService {
       this.budget?.checkDevinSession({
         projectId: input.projectId, acuLimit: this.cfg.devinMaxAcu ?? undefined,
       });
-    }
-    if (input.taskId) {
-      const existing = this.activeForTask(input.taskId);
-      if (existing) return existing;
     }
 
     const t = now();

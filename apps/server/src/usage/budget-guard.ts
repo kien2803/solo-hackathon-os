@@ -34,7 +34,12 @@ export class BudgetGuard {
       ? this.policiesFor('agent', input.agentId)
       : [];
     const taskPolicies = input.taskId ? this.policiesFor('task', input.taskId) : [];
-    const projectPolicies = this.policiesFor('project', input.projectId);
+    // Project policies: scoped to this project, plus unscoped ('' = any
+    // project the spend happens in).
+    const projectPolicies = [
+      ...this.policiesFor('project', input.projectId),
+      ...this.policiesFor('project', ''),
+    ];
 
     for (const p of [...agentPolicies, ...taskPolicies, ...projectPolicies]) {
       const scopeFilter =
@@ -42,7 +47,7 @@ export class BudgetGuard {
           ? { agentId: p.scopeId }
           : p.scope === 'task'
             ? { taskId: p.scopeId }
-            : { projectId: p.scopeId };
+            : { projectId: p.scopeId || input.projectId }; // '' = the current project
       const used = this.ledger.sum({ ...scopeFilter, kind: 'llm_tokens' });
       if (p.metric === 'total_tokens') {
         const projected = used.tokens + (input.upcomingTokens ?? 0);
@@ -80,8 +85,12 @@ export class BudgetGuard {
       }
     }
 
-    // ACU budget — project-scoped actual consumption vs the request's cap.
-    for (const p of this.policiesFor('project', input.projectId)) {
+    // ACU budget — project-scoped (and unscoped) actual consumption vs
+    // the request's cap.
+    for (const p of [
+      ...this.policiesFor('project', input.projectId),
+      ...this.policiesFor('project', ''),
+    ]) {
       if (p.metric !== 'acus') continue;
       const used = this.ledger.sum({
         projectId: input.projectId,

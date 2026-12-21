@@ -141,7 +141,7 @@ export class UsageLedger {
     const row = this.db
       .prepare(
         `SELECT
-           COALESCE(SUM(input_tokens) + SUM(output_tokens), 0) AS tokens,
+           COALESCE(SUM(input_tokens), 0) + COALESCE(SUM(output_tokens), 0) AS tokens,
            COALESCE(SUM(units), 0) AS units,
            COALESCE(SUM(cost_estimate), 0) AS cost,
            COUNT(*) AS count

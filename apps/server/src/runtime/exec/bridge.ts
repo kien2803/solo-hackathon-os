@@ -379,8 +379,8 @@ export function resolveExecutionBridge(cfg: ExecConfig): ExecutionBridge {
   if (cfg.backend === 'demo') return new DemoExecutionBridge();
   if (cfg.backend === 'disabled') return new DisabledExecutionBridge();
   if (cfg.backend === 'devin') {
-    // Lazy import keeps the adapter self-contained; credentials are checked
-    // at dispatch time so a missing key fails as EXEC_BACKEND_UNAVAILABLE.
+    // Credentials are checked at dispatch time so a missing key fails as
+    // EXEC_BACKEND_UNAVAILABLE rather than at boot.
     return new DevinBridge(cfg);
   }
   return new OrcaBridge(cfg);

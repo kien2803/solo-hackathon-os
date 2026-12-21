@@ -123,12 +123,15 @@ export class DevinBridge implements ExecutionBridge {
 
   async status(session: ExecutionSession): Promise<BridgeSessionStatus> {
     if (!session.dispatchId) return 'unknown';
-    const { org } = this.requireCreds();
     let doc: DevinSessionDoc;
     try {
+      const { org } = this.requireCreds();
       doc = await this.req<DevinSessionDoc>(
         'GET', this.sessionPath(org, session.dispatchId));
-    } catch {
+    } catch (e) {
+      // Credential problems are configuration errors, not transient
+      // lookups — surface them instead of masking as 'unknown'.
+      if (e instanceof DomainError && e.message.includes('credentials not configured')) throw e;
       return 'unknown'; // transient lookup failure — keep last known state
     }
     const st = (doc.status ?? '').toLowerCase();

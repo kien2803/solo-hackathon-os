@@ -81,12 +81,15 @@ export function registerUsageRoutes(app: FastifyInstance, s: Services): void {
       const activeSessions = (s.db.prepare(
         `SELECT COUNT(*) AS n FROM execution_sessions
          WHERE agent_id = ? AND backend = 'devin'
-           AND status IN ('dispatched','running','awaiting_collection')`,
-      ).get(a.id) as { n: number }).n;
+           AND status IN ('dispatched','running','awaiting_collection')
+           ${projectId ? 'AND project_id = ?' : ''}`,
+      ).get(...(projectId ? [a.id, projectId] : [a.id])) as { n: number }).n;
       const taskStats = s.db.prepare(
         `SELECT status, COUNT(*) AS n FROM tasks
-         WHERE assigned_agent = ? GROUP BY status`,
-      ).all(a.id) as { status: string; n: number }[];
+         WHERE assigned_agent = ?
+           ${projectId ? 'AND project_id = ?' : ''}
+         GROUP BY status`,
+      ).all(...(projectId ? [a.id, projectId] : [a.id])) as { status: string; n: number }[];
       const count = (st: string) => taskStats.find(t => t.status === st)?.n ?? 0;
       return {
         agentId: a.id, agentName: a.name,

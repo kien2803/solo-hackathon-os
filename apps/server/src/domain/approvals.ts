@@ -123,32 +123,45 @@ export class ApprovalManager {
   decide(id: string, decision: 'approved' | 'rejected' | 'changes_requested',
     resolution = '', actor = 'human'): ApprovalRequest {
     const approval = this.get(id);
+    // Phase 9: idempotent — retrying the SAME decision returns the
+    // resolved approval; a DIFFERENT decision is a real conflict.
     if (approval.status !== 'pending') {
+      if (approval.status === decision) return approval;
       throw new DomainError('ALREADY_RESOLVED', `Approval '${id}' is already ${approval.status}`, 409);
     }
     const t = now();
-    this.db.prepare(`
-      UPDATE approvals SET status = ?, resolved_by = ?, resolution = ?, resolved_at = ?
-      WHERE id = ?
-    `).run(decision, actor, resolution, t, id);
-    this.events.append(approval.projectId, `approval.${decision}`, actor,
-      `Approval "${approval.title}" → ${decision}${resolution ? ` — ${resolution}` : ''}`,
-      { taskId: approval.taskId, data: { approvalId: id } });
+    // Phase 9: the decision, the task transitions it drives, and any plan
+    // materialization are ONE transaction — a crash can never leave an
+    // 'approved' approval with half-materialized tasks.
+    this.db.exec('BEGIN');
+    try {
+      this.db.prepare(`
+        UPDATE approvals SET status = ?, resolved_by = ?, resolution = ?, resolved_at = ?
+        WHERE id = ?
+      `).run(decision, actor, resolution, t, id);
+      this.events.append(approval.projectId, `approval.${decision}`, actor,
+        `Approval "${approval.title}" → ${decision}${resolution ? ` — ${resolution}` : ''}`,
+        { taskId: approval.taskId, data: { approvalId: id } });
 
-    // Drive the underlying task through the status machine.
-    if (approval.type === 'task_review' && approval.taskId) {
-      if (decision === 'approved') {
-        this.tasks.transition(approval.taskId, 'completed', actor,
-          `Approved${resolution ? `: ${resolution}` : ''}`, { viaApproval: true });
-      } else {
-        this.tasks.transition(approval.taskId, 'in_progress', actor,
-          `${decision === 'rejected' ? 'Rejected' : 'Changes requested'}${resolution ? `: ${resolution}` : ''}`);
+      // Drive the underlying task through the status machine.
+      if (approval.type === 'task_review' && approval.taskId) {
+        if (decision === 'approved') {
+          this.tasks.transition(approval.taskId, 'completed', actor,
+            `Approved${resolution ? `: ${resolution}` : ''}`, { viaApproval: true });
+        } else {
+          this.tasks.transition(approval.taskId, 'in_progress', actor,
+            `${decision === 'rejected' ? 'Rejected' : 'Changes requested'}${resolution ? `: ${resolution}` : ''}`);
+        }
       }
-    }
 
-    // Materialize an approved orchestrator plan into real tasks.
-    if (approval.type === 'plan_proposal' && decision === 'approved') {
-      this.executePlanProposal(approval, actor);
+      // Materialize an approved orchestrator plan into real tasks.
+      if (approval.type === 'plan_proposal' && decision === 'approved') {
+        this.executePlanProposal(approval, actor);
+      }
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
     }
     return this.get(id);
   }

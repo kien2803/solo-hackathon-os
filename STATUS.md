@@ -17,7 +17,31 @@
 **Blueprint V1 (docs/BLUEPRINT_V1.md): ALL PHASES DONE** —
 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ · 4 ✅ · 5 ✅ · 6 ✅
 
-**Production Readiness Roadmap: Phase 7 ✅** · **Phase 8 ✅** · Phase 9 · Phase 10
+**Production Readiness Roadmap: Phase 7 ✅** · **Phase 8 ✅** ·
+**Phase 9 ✅** · Phase 10
+
+**Phase 9 — State & Recovery:**
+
+- `domain/recovery.ts` — `reconcileOnBoot()` runs before any service
+  is used: stale 'running' runs → failed (`server_restart`), 'working'
+  agents → idle, expired reservations deleted. Execution sessions are
+  NOT touched — the worker lives in the external backend; refresh()
+  asks for the truth rather than guessing dead/alive. Per-session
+  `execution.restart_note` events record the ambiguity.
+- **Idempotent collect** — artifact + evidence + session patch are one
+  transaction; an existing result artifact at `implementation/exec/<id>.md`
+  is reused, never duplicated. ACU settle-once: a session with a
+  `devin_acu` row never gets a second.
+- **Idempotent decide** — retrying the SAME decision returns the resolved
+  approval (a DIFFERENT decision is still a 409). The decision + task
+  transitions + plan materialization are one transaction — no more
+  'approved' approval with half-created tasks.
+- **Agent concurrency** — `AGENT_BUSY` 409 when an agent already has a
+  live run (one run per agent, not just per task).
+- `recovery.test.ts` — 6 tests: restart reconciliation, pending-session
+  note, AGENT_BUSY, idempotent decide (no double materialization),
+  idempotent collect (1 artifact/1 evidence/1 ACU row), re-run after
+  interrupt. 157 tests green total.
 
 **Phase 8 — Usage & Budget Reliability:**
 

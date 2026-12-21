@@ -67,6 +67,7 @@ interface PreparedRun {
  */
 export class AgentRunner {
   private active = new Set<string>(); // one run per task at a time
+  private activeAgents = new Set<string>(); // Phase 9: one run per agent too
   private pending = new Map<string, Promise<void>>(); // runId → loop done
 
   constructor(
@@ -78,13 +79,20 @@ export class AgentRunner {
     if (this.active.has(taskId)) {
       throw new DomainError('RUN_ACTIVE', 'a run is already in progress for this task', 409);
     }
+    const agentId = this.services.tasks.get(taskId).assignedAgent;
+    if (this.activeAgents.has(agentId)) {
+      throw new DomainError('AGENT_BUSY',
+        `agent '${agentId}' already has a run in progress`, 409);
+    }
     this.active.add(taskId);
+    this.activeAgents.add(agentId);
 
     let prepared: PreparedRun;
     try {
       prepared = await this.prepare(taskId, actor);
     } catch (e) {
       this.active.delete(taskId);
+      this.activeAgents.delete(agentId);
       throw e;
     }
 
@@ -96,6 +104,7 @@ export class AgentRunner {
       })
       .finally(() => {
         this.active.delete(taskId);
+        this.activeAgents.delete(agentId);
         this.pending.delete(prepared.run.id);
       });
     this.pending.set(prepared.run.id, done.then(() => undefined));

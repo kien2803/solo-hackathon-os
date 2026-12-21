@@ -279,28 +279,43 @@ export class ExecutionService {
       `## Worker output (tail)\n\n\`\`\`\n${output || '(no output captured)'}\n\`\`\`\n` +
       (diffSummary ? `\n## Diff summary\n\n\`\`\`\n${diffSummary}\n\`\`\`\n` : '');
 
-    const artifact = this.artifacts.create({
-      projectId: s.projectId,
-      path: RESULT_PATH(s.id),
-      name: `Execution result ${s.id}`,
-      content: doc,
-      sourceTaskId: s.taskId ?? undefined,
-    }, `agent:${s.agentId}`);
-    if (s.taskId) this.tasks.linkArtifact(s.taskId, artifact.id);
+    // Phase 9: artifact + evidence + session patch are ONE transaction —
+    // a crash can never leave a session awaiting_collection with its
+    // artifact already committed. On retry (same or after a failed call)
+    // an existing result artifact is reused, never duplicated.
+    this.db.exec('BEGIN');
+    try {
+      let artifact = this.artifacts.list(s.projectId)
+        .find(a => a.path === RESULT_PATH(s.id));
+      if (!artifact) {
+        artifact = this.artifacts.create({
+          projectId: s.projectId,
+          path: RESULT_PATH(s.id),
+          name: `Execution result ${s.id}`,
+          content: doc,
+          sourceTaskId: s.taskId ?? undefined,
+        }, `agent:${s.agentId}`);
+        if (s.taskId) this.tasks.linkArtifact(s.taskId, artifact.id);
 
-    this.evidence.create({
-      projectId: s.projectId,
-      kind: 'observation',
-      statement: `Coding agent ${bridge.isDemo ? '(DEMO) ' : ''}executed instructions "${s.instructions.slice(0, 120)}"${diffSummary ? ' with file changes' : ''}.`,
-      source: `execution session ${s.id} (${s.backend})${bridge.isDemo ? ' — simulated' : ''}`,
-      status: 'unverified',
-      notes: 'Review the result artifact before relying on this claim.',
-    }, `agent:${s.agentId}`);
+        this.evidence.create({
+          projectId: s.projectId,
+          kind: 'observation',
+          statement: `Coding agent ${bridge.isDemo ? '(DEMO) ' : ''}executed instructions "${s.instructions.slice(0, 120)}"${diffSummary ? ' with file changes' : ''}.`,
+          source: `execution session ${s.id} (${s.backend})${bridge.isDemo ? ' — simulated' : ''}`,
+          status: 'unverified',
+          notes: 'Review the result artifact before relying on this claim.',
+        }, `agent:${s.agentId}`);
+      }
 
-    this.patch(id, { status: 'completed', resultSummary: output.slice(0, 4_000), diffSummary });
-    this.events.append(s.projectId, 'execution.collected', actor,
-      `Execution session ${id} collected → ${RESULT_PATH(id)}${bridge.isDemo ? ' [DEMO]' : ''}`,
-      { taskId: s.taskId, data: { sessionId: id, artifactId: artifact.id } });
+      this.patch(id, { status: 'completed', resultSummary: output.slice(0, 4_000), diffSummary });
+      this.events.append(s.projectId, 'execution.collected', actor,
+        `Execution session ${id} collected → ${RESULT_PATH(id)}${bridge.isDemo ? ' [DEMO]' : ''}`,
+        { taskId: s.taskId, data: { sessionId: id, artifactId: artifact.id } });
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
     return this.get(id);
   }
 
@@ -375,8 +390,17 @@ export class ExecutionService {
    * we record 'unavailable' rather than fabricating a figure.
    */
   private async recordProviderUsage(s: ExecutionSession): Promise<void> {
-    this.usage?.releaseForSession(s.id);
-    if (!this.usage || s.backend !== 'devin') return;
+    if (!this.usage) return;
+    this.usage.releaseForSession(s.id);
+    if (s.backend !== 'devin') return;
+    // Phase 9: settle-once — a session that already has a devin_acu row
+    // must never get a second one (crash between settle and collect commit
+    // would otherwise double-count ACU spend on retry).
+    const already = this.db.prepare(
+      `SELECT 1 AS x FROM usage_records
+       WHERE execution_session_id = ? AND kind = 'devin_acu' LIMIT 1`,
+    ).get(s.id);
+    if (already) return;
     const { acus } = await (this.bridgeFor(s) as DevinBridge).usage(s);
     this.usage.record({
       projectId: s.projectId, agentId: s.agentId, taskId: s.taskId,

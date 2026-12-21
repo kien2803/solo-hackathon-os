@@ -186,12 +186,19 @@ describe('approval workflow', () => {
     expect((await app.inject({ url: `/api/tasks/${t.id}` })).json().status)
       .toBe('completed');
 
-    // Deciding twice is rejected.
+    // Phase 9: retrying the SAME decision is idempotent (returns the
+    // resolved approval); a DIFFERENT decision is still a conflict.
     const again = await app.inject({
       method: 'POST', url: `/api/approvals/${pending2[0].id}/decide`,
       payload: { decision: 'approved' },
     });
-    expect(again.statusCode).toBe(409);
+    expect(again.statusCode).toBe(200);
+    expect(again.json().status).toBe('approved');
+    const flip = await app.inject({
+      method: 'POST', url: `/api/approvals/${pending2[0].id}/decide`,
+      payload: { decision: 'rejected' },
+    });
+    expect(flip.statusCode).toBe(409);
   });
 });
 

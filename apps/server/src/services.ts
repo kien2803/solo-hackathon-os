@@ -9,6 +9,7 @@ import { TeamBoard } from './team/board.js';
 import { HandoffService } from './team/handoffs.js';
 import { TeamReporter } from './team/reporter.js';
 import { EventLog } from './domain/event-log.js';
+import { reconcileOnBoot } from './domain/recovery.js';
 import { AgentRegistry } from './domain/agents.js';
 import { ProjectService } from './domain/projects.js';
 import { TaskService } from './domain/tasks.js';
@@ -89,6 +90,14 @@ export function buildServices(
   } = {},
 ): Services {
   const events = new EventLog(db);
+  // Phase 9: reconcile state that can't survive a restart BEFORE any
+  // service is used — stale 'running' runs, 'working' agents, expired
+  // budget reservations. Execution sessions are left for refresh().
+  const boot = reconcileOnBoot(db, events);
+  if (boot.runsFailed || boot.sessionsPending) {
+    console.log(`[recovery] restart reconciliation: ${boot.runsFailed} stale run(s) failed, ` +
+      `${boot.sessionsPending} execution session(s) pending refresh`);
+  }
   const workspace = new WorkspaceManager(dataDir);
   const agents = new AgentRegistry(db, events);
   const projects = new ProjectService(db, events, workspace);

@@ -5,6 +5,9 @@ import { repoRoot } from './config.js';
 import { SkillRegistry } from './skills/registry.js';
 import { SkillResolver } from './skills/resolver.js';
 import { ConversationService } from './conversations/service.js';
+import { TeamBoard } from './team/board.js';
+import { HandoffService } from './team/handoffs.js';
+import { TeamReporter } from './team/reporter.js';
 import { EventLog } from './domain/event-log.js';
 import { AgentRegistry } from './domain/agents.js';
 import { ProjectService } from './domain/projects.js';
@@ -42,6 +45,9 @@ export interface Services {
   skills: SkillRegistry;
   skillResolver: SkillResolver;
   conversations: ConversationService;
+  board: TeamBoard;
+  handoffs: HandoffService;
+  reporter: TeamReporter;
   runner: AgentRunner;
 }
 
@@ -91,8 +97,14 @@ export function buildServices(
   const skills = new SkillRegistry(db, opts.skillsDir ?? path.join(repoRoot, 'skills'));
   skills.load();
   const skillResolver = new SkillResolver(skills);
+  // Phase 3: team room + handoffs + read-only Team Reporter.
+  const board = new TeamBoard(db);
+  const handoffs = new HandoffService(db, events, agents, tasks, board);
+  const reporter = new TeamReporter(board,
+    { events, agents, tasks, artifacts, approvals, executions, handoffs },
+    resolvedProvider);
   const runner = new AgentRunner(
-    { agents, projects, tasks, artifacts, evidence, executions, runs, workspace, research, skills: skillResolver },
+    { agents, projects, tasks, artifacts, evidence, executions, runs, workspace, research, skills: skillResolver, handoffs },
     resolvedProvider,
   );
   const conversations = new ConversationService(
@@ -112,6 +124,7 @@ export function buildServices(
   return {
     db, events, agents, projects, tasks, artifacts, approvals, evidence,
     executions, workspace, runs, provider: resolvedProvider, bridge, research,
-    execConfig: execCfg, skills, skillResolver, conversations, runner,
+    execConfig: execCfg, skills, skillResolver, conversations,
+    board, handoffs, reporter, runner,
   };
 }

@@ -64,9 +64,10 @@ describe('Dreamer roster', () => {
     expect(byId.get('architect')?.name).toBe('Solution Architect');
     expect(byId.get('builder')?.name).toBe('MVP Builder');
     expect(byId.get('evaluator')?.name).toBe('Critic / Jury Reviewer');
-    // Builder honestly has no code-edit/shell — plans + typed delegation only.
+    // Builder honestly has no code-edit/shell — plans + typed delegation
+    // + agent→agent handoffs (Phase 3, granted to the whole roster).
     expect(byId.get('builder')?.capabilities).toEqual(
-      ['workspace.read', 'artifact.write', 'evidence.record', 'execution.delegate']);
+      ['workspace.read', 'artifact.write', 'evidence.record', 'execution.delegate', 'handoff.create']);
   });
 
   it('migration v4 upgrades an existing database without touching legacy IDs', async () => {

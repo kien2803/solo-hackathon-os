@@ -12,6 +12,7 @@ import type { EvidenceService } from '../domain/evidence.js';
 import type { WorkspaceManager } from '../workspace/workspace.js';
 import type { ResearchProvider } from './research.js';
 import type { SkillResolver } from '../skills/resolver.js';
+import type { HandoffService } from '../team/handoffs.js';
 import { executeTool, toolDefinitionsByName } from './tools.js';
 import type { ToolResult } from './tools.js';
 import { buildRunContext } from './context.js';
@@ -30,6 +31,7 @@ export interface RunnerDeps {
   workspace: WorkspaceManager;
   research: ResearchProvider;
   skills: SkillResolver;
+  handoffs: HandoffService;
 }
 
 // Every execution is bounded — no unbounded agent loops.

@@ -2,7 +2,7 @@ import type {
   Project, AgentTask, Agent, Artifact, ActivityEvent,
   ApprovalRequest, WorkspaceFile, TaskStatus, AgentRun, ProviderInfo, ProviderCheckResult, TraceStep,
   EvidenceItem, EvidenceKind, EvidenceStatus, ExecutionSession,
-  Conversation, ConversationMessage,
+  Conversation, ConversationMessage, TeamMessage, AgentHandoff,
 } from '@shos/shared';
 
 export class ApiError extends Error {
@@ -140,6 +140,16 @@ export const api = {
   convertConversation: (id: string, title?: string) =>
     post<AgentTask>(`/api/conversations/${id}/convert-to-task`, title ? { title } : {}),
   archiveConversation: (id: string) => post<Conversation>(`/api/conversations/${id}/archive`),
+
+  // team collaboration (Phase 3)
+  listTeamMessages: (projectId: string) => get<TeamMessage[]>(`/api/projects/${projectId}/team`),
+  postTeamMessage: (projectId: string, content: string, language?: string) =>
+    post<TeamMessage>(`/api/projects/${projectId}/team/messages`, { content, language }),
+  teamReport: (projectId: string, language?: string) =>
+    post<TeamMessage>(`/api/projects/${projectId}/team/report`, { language }),
+  listHandoffs: (projectId: string) => get<AgentHandoff[]>(`/api/projects/${projectId}/handoffs`),
+  decideHandoff: (id: string, decision: 'accepted' | 'rejected', createTask?: boolean) =>
+    post<AgentHandoff>(`/api/handoffs/${id}/decide`, { decision, createTask }),
 };
 
 /** Poll a run until it leaves 'running'. Runs are async since M9.1 —

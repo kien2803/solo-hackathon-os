@@ -323,6 +323,48 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX idx_msg_conv ON messages(conversation_id, created_at);
     `,
   },
+  {
+    version: 10,
+    // Blueprint V1 Phase 3: auditable agent↔agent handoffs + the shared
+    // team room (founder posts, handoff notices, reporter summaries,
+    // notable events). `handoff.create` is a capability like any other —
+    // granted to all seven agents so specialists can pass work on.
+    sql: `
+      CREATE TABLE agent_handoffs (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id),
+        from_agent TEXT NOT NULL,
+        to_agent TEXT NOT NULL,
+        task_id TEXT REFERENCES tasks(id),        -- origin task (context)
+        result_task_id TEXT REFERENCES tasks(id), -- spawned on accept+createTask
+        objective TEXT NOT NULL,
+        findings TEXT NOT NULL DEFAULT '',
+        artifacts TEXT NOT NULL DEFAULT '[]',
+        evidence TEXT NOT NULL DEFAULT '[]',
+        open_questions TEXT NOT NULL DEFAULT '',
+        acceptance_criteria TEXT NOT NULL DEFAULT '',
+        next_action TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'pending',   -- pending | accepted | rejected
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_handoffs_project ON agent_handoffs(project_id, created_at);
+
+      CREATE TABLE team_messages (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id),
+        kind TEXT NOT NULL,             -- 'founder' | 'reporter' | 'handoff' | 'event'
+        actor TEXT NOT NULL,
+        content TEXT NOT NULL,
+        refs TEXT NOT NULL DEFAULT '{}', -- {handoffId?, taskId?, eventType?}
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_team_project ON team_messages(project_id, created_at);
+
+      UPDATE agents SET capabilities = replace(capabilities, ']', ',"handoff.create"]')
+      WHERE capabilities NOT LIKE '%handoff.create%';
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

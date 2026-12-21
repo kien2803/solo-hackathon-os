@@ -87,10 +87,12 @@ describe('skill resolver — skills suggest, capabilities decide', () => {
   it('orchestrator surfaces uncovered requirements as warnings — never granted', async () => {
     const res = await call('GET', '/api/agents/orchestrator/skills');
     const resolved = res.body.resolved;
-    // Orchestrator holds no tool-backed capabilities — every suggestion
-    // must appear as a warning, none as a granted tool.
-    expect(resolved.toolNames).toEqual([]);
-    expect((resolved.warnings as string[]).join(' ')).toContain('workspace.read');
+    // Orchestrator holds only handoff.create as a tool-backed capability —
+    // every other suggestion appears as a warning, never a granted tool.
+    expect(resolved.toolNames).toEqual(['handoff.create']);
+    const warnings = (resolved.warnings as string[]).join(' ');
+    expect(warnings).toContain('workspace.read');
+    expect(warnings).toContain('artifact.write');
   });
 
   it('an agent with no assignments falls back to the legacy prompt + full allowlist', async () => {

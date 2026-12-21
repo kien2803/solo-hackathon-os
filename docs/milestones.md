@@ -341,11 +341,27 @@ zero tools with warnings); 10 new tests green.
 persistent and auditable; a conversation converts into a real task
 governed by the existing run/review flow; 6 new tests green.
 
-## Phase 3 — Team Collaboration (planned)
+## Phase 3 — Team Collaboration ✅ done
 
-Team Chat fed by events + handoffs + `agent_handoffs` table; Team
-Reporter (read-only) aggregates notable events into plain-language
-summaries on demand — never per-event LLM calls.
+- `agent_handoffs` + `team_messages` (migration v10); `handoff.create`
+  capability granted to the whole roster — specialists pass work on, the
+  Founder decides acceptance (accept optionally spawns the receiver's
+  task with full context; `result_task_id` vs origin `task_id`).
+- `TeamBoard` — the shared room: founder posts, handoff notices,
+  reporter output in one chronological feed.
+- `TeamReporter` — read-only service (not an agent): aggregates tasks,
+  pending decisions, active sessions, handoffs and recent events into
+  the five-section plain-language report (`language=vi` default);
+  answers founder questions in place. On-demand only — never per-event.
+- `handoff.create` tool for agents; routes under
+  `/api/projects/:id/team`, `/api/projects/:id/handoffs`,
+  `/api/handoffs/:id/decide`.
+- Web: `/team` page — feed, pending-handoff decisions, Generate report,
+  founder composer. Nav: Team Chat.
+
+**DoD:** agents hand off with auditable context; team chat reports
+meaningful activity in plain language; Founder decides handoff
+acceptance; 5 new tests green.
 
 ## Phase 4 — Devin & Usage (planned)
 

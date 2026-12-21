@@ -14,11 +14,22 @@
 **M11 — Research Intelligence ✅** · **M12 — Build & Verify ✅** ·
 **M13 — Founder Command Center ✅**
 
-**Blueprint V1 (docs/BLUEPRINT_V1.md): Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅** ·
-Phases 3–6 pending (team collaboration, Devin+usage, workspace, regression).
+**Blueprint V1 (docs/BLUEPRINT_V1.md): Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅** ·
+Phases 4–6 pending (Devin+usage, workspace, regression).
 
-Verified working: 113 tests green (21 `shared` + 88 `server` + 4 `web`),
+Verified working: 118 tests green (21 `shared` + 93 `server` + 4 `web`),
 typecheck + build clean.
+
+**Phase 3 — Team Collaboration:**
+
+- `agent_handoffs` (origin `task_id` vs spawned `result_task_id`) +
+  `team_messages` (migration v10); `handoff.create` tool + capability
+  for all seven agents; acceptance is a Founder decision — accept can
+  spawn the receiver's task with full context.
+- `TeamBoard` shared room + `TeamReporter` (read-only service, not an
+  agent): five-section plain-language reports on demand (vi default),
+  founder questions answered in place — never per-event LLM calls.
+- `/team` page + Team Chat nav; pending handoffs decided inline.
 
 **Phase 2 — Agent Chat:**
 

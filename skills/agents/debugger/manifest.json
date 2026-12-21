@@ -4,7 +4,10 @@
   "kind": "agent",
   "description": "Debugger: root-cause analysis of concrete failures with supplied logs, traces and reproduction steps.",
   "activation": "failure-analysis tasks with concrete failure evidence supplied",
-  "requiredInputs": ["failure description", "logs or reproduction steps"],
+  "requiredInputs": [
+    "failure description",
+    "logs or reproduction steps"
+  ],
   "workflow": [
     "observe: collect the concrete failure evidence",
     "reproduce or narrow the failing condition",
@@ -13,8 +16,31 @@
     "propose the smallest safe fix",
     "define regression tests; distinguish run vs proposed verification"
   ],
-  "expectedOutputs": [{ "path": "testing/failure-analysis.md", "description": "failure analysis: root cause or ranked hypotheses, smallest fix, regression tests" }],
-  "suggestedTools": ["workspace.list_files", "workspace.read_file", "artifact.write", "evidence.record"],
-  "requiredCapabilities": ["workspace.read", "artifact.write", "evidence.record"],
-  "evaluation": { "criteria": ["only concrete failures investigated", "missing evidence stated", "run vs proposed tests distinguished", "smallest safe fix proposed"] }
+  "expectedOutputs": [
+    {
+      "path": "testing/failure-analysis.md",
+      "description": "failure analysis: root cause or ranked hypotheses, smallest fix, regression tests"
+    }
+  ],
+  "suggestedTools": [
+    "workspace.list_files",
+    "workspace.read_file",
+    "artifact.write",
+    "evidence.record",
+    "handoff.create"
+  ],
+  "requiredCapabilities": [
+    "workspace.read",
+    "artifact.write",
+    "evidence.record",
+    "handoff.create"
+  ],
+  "evaluation": {
+    "criteria": [
+      "only concrete failures investigated",
+      "missing evidence stated",
+      "run vs proposed tests distinguished",
+      "smallest safe fix proposed"
+    ]
+  }
 }

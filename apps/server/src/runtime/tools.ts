@@ -204,6 +204,42 @@ const TOOLS: ToolSpec[] = [
     },
   },
   {
+    // Phase 3: agent→agent work transfer. The handoff is stored + posted
+    // to the team room; acceptance stays with the Founder.
+    requiredCapability: 'handoff.create',
+    def: {
+      name: 'handoff.create',
+      description:
+        'Hand off work to another agent with full context (objective, findings, open questions, next action). The Founder decides acceptance — the receiver never self-accepts.',
+      parameters: {
+        type: 'object',
+        properties: {
+          toAgent: { type: 'string', description: 'receiving agent id (e.g. architect)' },
+          objective: { type: 'string', description: 'what the receiver should do' },
+          findings: { type: 'string', description: 'what was found/produced so far' },
+          openQuestions: { type: 'string', description: 'unresolved questions for the receiver' },
+          acceptanceCriteria: { type: 'string', description: 'how the receiver knows the work is done' },
+          nextAction: { type: 'string', description: 'recommended next step' },
+        },
+        required: ['toAgent', 'objective'],
+      },
+    },
+    run: (ctx, args) => {
+      const h = ctx.services.handoffs.create({
+        projectId: ctx.projectId,
+        fromAgent: ctx.agent.id,
+        toAgent: strArg(args, 'toAgent'),
+        taskId: ctx.taskId,
+        objective: strArg(args, 'objective'),
+        findings: typeof args.findings === 'string' ? args.findings : '',
+        openQuestions: typeof args.openQuestions === 'string' ? args.openQuestions : '',
+        acceptanceCriteria: typeof args.acceptanceCriteria === 'string' ? args.acceptanceCriteria : '',
+        nextAction: typeof args.nextAction === 'string' ? args.nextAction : '',
+      }, `agent:${ctx.agent.id}`);
+      return { ok: true, data: { handoffId: h.id, status: h.status } };
+    },
+  },
+  {
     requiredCapability: 'research.web',
     def: {
       name: 'research.fetch',

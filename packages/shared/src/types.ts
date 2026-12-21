@@ -324,3 +324,44 @@ export interface ConversationMessage {
   provider: string | null;
   createdAt: string;
 }
+
+// ── Team collaboration (Blueprint V1 Phase 3) ───────────────────────────────
+// Handoffs are auditable agent→agent work transfers; team_messages is the
+// shared room fed by founder posts, handoff notices, notable events and
+// Team Reporter summaries (read-only — the reporter never executes or
+// modifies project files).
+
+export type HandoffStatus = 'pending' | 'accepted' | 'rejected';
+
+export interface AgentHandoff {
+  id: string;
+  projectId: string;
+  fromAgent: string;
+  toAgent: string;
+  /** Origin task the handoff was created from (context). */
+  taskId: string | null;
+  /** Task spawned on accept+createTask — distinct from the origin task. */
+  resultTaskId: string | null;
+  objective: string;
+  findings: string;
+  artifacts: string[];        // artifact ids being handed over
+  evidence: string[];         // evidence ids cited
+  openQuestions: string;
+  acceptanceCriteria: string;
+  nextAction: string;
+  status: HandoffStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TeamMessageKind = 'founder' | 'reporter' | 'handoff' | 'event';
+
+export interface TeamMessage {
+  id: string;
+  projectId: string;
+  kind: TeamMessageKind;
+  actor: string;
+  content: string;
+  refs: { handoffId?: string; taskId?: string; eventType?: string };
+  createdAt: string;
+}

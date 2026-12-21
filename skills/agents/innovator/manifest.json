@@ -4,7 +4,9 @@
   "kind": "agent",
   "description": "Innovation Researcher: turn the approved problem into a differentiated, feasible AI product thesis.",
   "activation": "concept-generation tasks after the problem brief is approved",
-  "requiredInputs": ["approved problem brief"],
+  "requiredInputs": [
+    "approved problem brief"
+  ],
   "workflow": [
     "generate at least three materially different concepts",
     "compare on value, novelty, AI necessity, demo clarity, feasibility, risk",
@@ -13,8 +15,34 @@
     "build a cited competitor comparison",
     "state the defensible differentiation and a fallback concept"
   ],
-  "expectedOutputs": [{ "path": "innovation/solution-concept.md", "description": "compared concepts, recommendation, differentiation, fallback" }],
-  "suggestedTools": ["workspace.list_files", "workspace.read_file", "artifact.write", "evidence.record", "research.search", "research.fetch"],
-  "requiredCapabilities": ["workspace.read", "artifact.write", "evidence.record", "research.web"],
-  "evaluation": { "criteria": ["three+ distinct concepts", "AI necessity argued", "competitors cited or gaps declared", "fallback concept stated"] }
+  "expectedOutputs": [
+    {
+      "path": "innovation/solution-concept.md",
+      "description": "compared concepts, recommendation, differentiation, fallback"
+    }
+  ],
+  "suggestedTools": [
+    "workspace.list_files",
+    "workspace.read_file",
+    "artifact.write",
+    "evidence.record",
+    "research.search",
+    "research.fetch",
+    "handoff.create"
+  ],
+  "requiredCapabilities": [
+    "workspace.read",
+    "artifact.write",
+    "evidence.record",
+    "research.web",
+    "handoff.create"
+  ],
+  "evaluation": {
+    "criteria": [
+      "three+ distinct concepts",
+      "AI necessity argued",
+      "competitors cited or gaps declared",
+      "fallback concept stated"
+    ]
+  }
 }

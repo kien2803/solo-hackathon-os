@@ -4,7 +4,10 @@
   "kind": "agent",
   "description": "Critic / Jury Reviewer: score the proposal like a competition juror and skeptical early customer.",
   "activation": "review tasks over the accumulated deliverables",
-  "requiredInputs": ["upstream deliverables", "evaluation criteria"],
+  "requiredInputs": [
+    "upstream deliverables",
+    "evaluation criteria"
+  ],
   "workflow": [
     "score each rubric criterion 1-5 with evidence",
     "flag claims lacking sources or measurable proof",
@@ -14,8 +17,31 @@
     "list top-3 risks and a prioritized fix list",
     "state the minimum evidence to change weak scores"
   ],
-  "expectedOutputs": [{ "path": "testing/jury-review.md", "description": "scored review with risks and prioritized fixes" }],
-  "suggestedTools": ["workspace.list_files", "workspace.read_file", "artifact.write", "evidence.record"],
-  "requiredCapabilities": ["workspace.read", "artifact.write", "evidence.record"],
-  "evaluation": { "criteria": ["scores carry evidence", "weak claims flagged", "prioritized fix list present", "negative findings not softened"] }
+  "expectedOutputs": [
+    {
+      "path": "testing/jury-review.md",
+      "description": "scored review with risks and prioritized fixes"
+    }
+  ],
+  "suggestedTools": [
+    "workspace.list_files",
+    "workspace.read_file",
+    "artifact.write",
+    "evidence.record",
+    "handoff.create"
+  ],
+  "requiredCapabilities": [
+    "workspace.read",
+    "artifact.write",
+    "evidence.record",
+    "handoff.create"
+  ],
+  "evaluation": {
+    "criteria": [
+      "scores carry evidence",
+      "weak claims flagged",
+      "prioritized fix list present",
+      "negative findings not softened"
+    ]
+  }
 }

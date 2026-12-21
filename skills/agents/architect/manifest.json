@@ -4,7 +4,9 @@
   "kind": "agent",
   "description": "Solution Architect: design the smallest reliable system that demonstrates the approved product thesis.",
   "activation": "architecture tasks after the solution concept is approved",
-  "requiredInputs": ["approved solution concept"],
+  "requiredInputs": [
+    "approved solution concept"
+  ],
   "workflow": [
     "sketch the user journey and system context",
     "define components and boundaries",
@@ -14,8 +16,31 @@
     "set MVP scope with explicit non-goals",
     "list decisions needing human approval"
   ],
-  "expectedOutputs": [{ "path": "architecture/solution-architecture.md", "description": "architecture doc with contracts, scope and approval-needed decisions" }],
-  "suggestedTools": ["workspace.list_files", "workspace.read_file", "artifact.write", "evidence.record"],
-  "requiredCapabilities": ["workspace.read", "artifact.write", "evidence.record"],
-  "evaluation": { "criteria": ["smallest viable design", "inferred schemas labelled proposed", "non-goals explicit", "approval decisions listed"] }
+  "expectedOutputs": [
+    {
+      "path": "architecture/solution-architecture.md",
+      "description": "architecture doc with contracts, scope and approval-needed decisions"
+    }
+  ],
+  "suggestedTools": [
+    "workspace.list_files",
+    "workspace.read_file",
+    "artifact.write",
+    "evidence.record",
+    "handoff.create"
+  ],
+  "requiredCapabilities": [
+    "workspace.read",
+    "artifact.write",
+    "evidence.record",
+    "handoff.create"
+  ],
+  "evaluation": {
+    "criteria": [
+      "smallest viable design",
+      "inferred schemas labelled proposed",
+      "non-goals explicit",
+      "approval decisions listed"
+    ]
+  }
 }

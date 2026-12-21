@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../store/useApp';
-import { api } from '../api/client';
+import { api, pollRun } from '../api/client';
 import type { NextActionKind, ProviderInfo, TaskStatus } from '@shos/shared';
 import { deriveNextAction } from '@shos/shared';
 
@@ -120,8 +120,10 @@ export default function Dashboard() {
         const result = await api.dreamerKickoff(project.id);
         setMessage(result.created ? 'Guided workflow created. Review the five stages on the task board.' : 'The guided workflow already exists.');
       } else if (nextAction.kind === 'run_next') {
-        const result = await api.runNextTask(project.id);
-        setMessage(`Task finished with status: ${result.status}. Review its deliverable before continuing.`);
+        const accepted = await api.runNextTask(project.id);
+        setMessage(`Task started — ${accepted.agentId ?? 'the agent'} is working…`);
+        const finished = await pollRun(accepted.id);
+        setMessage(`Task finished with status: ${finished.status}. Review its deliverable before continuing.`);
       } else if (nextAction.kind === 'check_readiness') {
         const result = await api.generateReadinessReport(project.id);
         setMessage(`Readiness check: ${result.verdict.replace('_', ' ')}. Open Files to read the report and checklist.`);

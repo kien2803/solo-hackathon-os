@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../app.js';
+import { waitForRun } from '../test-utils.js';
 import type { FastifyInstance } from 'fastify';
 
 let dir: string;
@@ -53,7 +54,9 @@ describe('POST /api/tasks/:id/run', () => {
     const res = await call('POST', `/api/tasks/${task.id}/run`);
     expect(res.status).toBe(202);
 
-    const run = res.body;
+    // Runs are async: the response is the accepted record, the loop
+    // finishes in the background — wait for the terminal state.
+    const run = await waitForRun(app, res.body.id);
     expect(run.status).toBe('completed');
     expect(run.demo).toBe(true);
     expect(run.provider).toBe('demo');
@@ -91,8 +94,9 @@ describe('POST /api/tasks/:id/run', () => {
     const { task } = await setupTask('orchestrator');
     const res = await call('POST', `/api/tasks/${task.id}/run`);
     expect(res.status).toBe(202);
-    expect(res.body.artifactsWritten).toBe(0);
-    expect(res.body.summary).toContain('Blocked');
+    const run = await waitForRun(app, res.body.id);
+    expect(run.artifactsWritten).toBe(0);
+    expect(run.summary).toContain('Blocked');
     const t2 = (await call('GET', `/api/tasks/${task.id}`)).body;
     expect(t2.status).toBe('in_progress'); // no artifact → no review push
   });
@@ -109,7 +113,8 @@ describe('POST /api/tasks/:id/run', () => {
 
   it('lists runs for a task and serves the trace via /api/runs/:id', async () => {
     const { task } = await setupTask();
-    const run = (await call('POST', `/api/tasks/${task.id}/run`)).body;
+    const accepted = (await call('POST', `/api/tasks/${task.id}/run`)).body;
+    const run = await waitForRun(app, accepted.id);
     const list = (await call('GET', `/api/tasks/${task.id}/runs`)).body;
     expect(list).toHaveLength(1);
     expect(list[0].id).toBe(run.id);
@@ -137,7 +142,7 @@ describe('agent pause gate', () => {
     await call('PATCH', '/api/agents/research', { status: 'idle' });
     const ok = await call('POST', `/api/tasks/${task.id}/run`);
     expect(ok.status).toBe(202);
-    expect(ok.body.status).toBe('completed');
+    expect((await waitForRun(app, ok.body.id)).status).toBe('completed');
   });
 });
 
@@ -166,7 +171,8 @@ describe('context builder feeds upstream artifacts to downstream agents', () => 
     const research = (await call('POST', `/api/projects/${proj.id}/tasks`, {
       title: 'research', assignedAgent: 'research',
     })).body;
-    await call('POST', `/api/tasks/${research.id}/run`);
+    const r1 = (await call('POST', `/api/tasks/${research.id}/run`)).body;
+    await waitForRun(app, r1.id);
     // Approve the review so the chain can proceed.
     const appr = (await call('GET', `/api/projects/${proj.id}/approvals?status=pending`)).body[0];
     await call('POST', `/api/approvals/${appr.id}/decide`, { decision: 'approved' });
@@ -174,7 +180,8 @@ describe('context builder feeds upstream artifacts to downstream agents', () => 
     const arch = (await call('POST', `/api/projects/${proj.id}/tasks`, {
       title: 'plan', assignedAgent: 'architect', dependencies: [research.id],
     })).body;
-    const run = (await call('POST', `/api/tasks/${arch.id}/run`)).body;
+    const r2 = (await call('POST', `/api/tasks/${arch.id}/run`)).body;
+    const run = await waitForRun(app, r2.id);
     expect(run.status).toBe('completed');
 
     // The trace should record that the research artifact reached the context.
@@ -190,7 +197,8 @@ describe('POST /api/tasks/:id/evaluate', () => {
     const task = (await call('POST', `/api/projects/${proj.id}/tasks`, {
       title: 'do work', assignedAgent: 'research', acceptanceCriteria: ['report done'],
     })).body;
-    await call('POST', `/api/tasks/${task.id}/run`); // → review
+    const r0 = (await call('POST', `/api/tasks/${task.id}/run`)).body;
+    await waitForRun(app, r0.id); // → review
     const appr = (await call('GET', `/api/projects/${proj.id}/approvals?status=pending`)).body[0];
     await call('POST', `/api/approvals/${appr.id}/decide`, { decision: 'approved' }); // → completed
 
@@ -203,7 +211,8 @@ describe('POST /api/tasks/:id/evaluate', () => {
     const again = await call('POST', `/api/tasks/${task.id}/evaluate`);
     expect(again.body.id).toBe(evalRes.body.id);
 
-    const run = (await call('POST', `/api/tasks/${evalRes.body.id}/run`)).body;
+    const r3 = (await call('POST', `/api/tasks/${evalRes.body.id}/run`)).body;
+    const run = await waitForRun(app, r3.id);
     expect(run.status).toBe('completed');
     const arts = (await call('GET', `/api/projects/${proj.id}/artifacts`)).body;
     expect(arts.some((a: { path: string }) => a.path.startsWith('testing/'))).toBe(true);

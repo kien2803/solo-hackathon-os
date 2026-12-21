@@ -8,11 +8,13 @@ import WorkspacePage from './pages/WorkspacePage';
 import ActivityPage from './pages/ActivityPage';
 import ApprovalsPage from './pages/ApprovalsPage';
 import EvidencePage from './pages/EvidencePage';
+import CommandCenter from './pages/CommandCenter';
 import NewProjectModal from './components/NewProjectModal';
 import SetupGuide from './components/SetupGuide';
 
 const NAV = [
   { to: '/', label: 'Overview', icon: '▦' },
+  { to: '/command', label: 'Command', icon: '◎' },
   { to: '/tasks', label: 'Tasks', icon: '☷' },
   { to: '/agents', label: 'AI Team', icon: '◈' },
   { to: '/workspace', label: 'Files', icon: '▤' },
@@ -84,6 +86,7 @@ export default function App() {
           <Routes>
             <Route path="/setup" element={<SetupGuide onNewProject={() => setShowNew(true)} />} />
             <Route path="/" element={<Dashboard />} />
+            <Route path="/command" element={<CommandCenter />} />
             <Route path="/tasks" element={<TaskBoard />} />
             <Route path="/agents" element={<AgentsPage />} />
             <Route path="/workspace" element={<WorkspacePage />} />

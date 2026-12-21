@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { LlmConfig } from './config.js';
+import type { ExecConfig, LlmConfig, SearchConfig } from './config.js';
 import { EventLog } from './domain/event-log.js';
 import { AgentRegistry } from './domain/agents.js';
 import { ProjectService } from './domain/projects.js';
@@ -7,11 +7,16 @@ import { TaskService } from './domain/tasks.js';
 import { ArtifactManager } from './domain/artifacts.js';
 import { ApprovalManager } from './domain/approvals.js';
 import { EvidenceService } from './domain/evidence.js';
+import { ExecutionService } from './domain/executions.js';
 import { RunService } from './domain/runs.js';
 import { WorkspaceManager } from './workspace/workspace.js';
 import { AgentRunner } from './runtime/engine.js';
 import { resolveProvider } from './runtime/providers/index.js';
 import type { LLMProvider } from './runtime/providers/types.js';
+import type { ExecutionBridge } from './runtime/exec/bridge.js';
+import { resolveExecutionBridge } from './runtime/exec/bridge.js';
+import type { ResearchProvider } from './runtime/research.js';
+import { resolveResearchProvider } from './runtime/research.js';
 
 export interface Services {
   db: DatabaseSync;
@@ -22,13 +27,39 @@ export interface Services {
   artifacts: ArtifactManager;
   approvals: ApprovalManager;
   evidence: EvidenceService;
+  executions: ExecutionService;
   workspace: WorkspaceManager;
   runs: RunService;
   provider: LLMProvider;
+  bridge: ExecutionBridge;
+  research: ResearchProvider;
+  execConfig: ExecConfig;
   runner: AgentRunner;
 }
 
-export function buildServices(db: DatabaseSync, dataDir: string, llm: LlmConfig, provider?: LLMProvider): Services {
+const DEFAULT_EXEC: ExecConfig = {
+  backend: 'demo', // tests/dev default to the honest simulator; prod sets SHOS_EXEC_BACKEND
+  orcaBin: 'orca', orcaAgent: 'codex',
+  dispatchTimeoutMs: 120_000, pollTimeoutMs: 15_000,
+  verifyCommands: ['npm test', 'npm run typecheck', 'npm run build',
+    'git status --porcelain', 'git diff --stat'],
+  verifyTimeoutMs: 300_000,
+};
+
+const DEFAULT_SEARCH: SearchConfig = {
+  provider: null, apiKey: null, fetchTimeoutMs: 10_000, fetchMaxChars: 40_000,
+};
+
+export function buildServices(
+  db: DatabaseSync,
+  dataDir: string,
+  llm: LlmConfig,
+  provider?: LLMProvider,
+  opts: {
+    exec?: ExecConfig; search?: SearchConfig;
+    bridge?: ExecutionBridge; research?: ResearchProvider;
+  } = {},
+): Services {
   const events = new EventLog(db);
   const workspace = new WorkspaceManager(dataDir);
   const agents = new AgentRegistry(db, events);
@@ -38,17 +69,29 @@ export function buildServices(db: DatabaseSync, dataDir: string, llm: LlmConfig,
   const approvals = new ApprovalManager(db, events);
   const evidence = new EvidenceService(db, events);
   const runs = new RunService(db, events, workspace);
+  const execCfg = opts.exec ?? DEFAULT_EXEC;
+  const searchCfg = opts.search ?? DEFAULT_SEARCH;
+  const bridge = opts.bridge ?? resolveExecutionBridge(execCfg);
+  const research = opts.research ?? resolveResearchProvider(searchCfg);
+  const executions = new ExecutionService(db, events, artifacts, evidence, bridge, execCfg);
   const resolvedProvider = provider ?? resolveProvider(llm);
   const runner = new AgentRunner(
-    { agents, projects, tasks, artifacts, evidence, runs, workspace }, resolvedProvider,
+    { agents, projects, tasks, artifacts, evidence, executions, runs, workspace, research },
+    resolvedProvider,
   );
 
-  // Cycle wiring: review→approval needs task writes; decide() drives tasks.
+  // Cycle wiring: review→approval needs task writes; decide() drives tasks;
+  // collected executions link back to their task.
   tasks.approvals = approvals;
   artifacts.tasks = tasks;
   approvals.tasks = tasks;
+  executions.tasks = tasks;
 
   agents.seedIfEmpty();
 
-  return { db, events, agents, projects, tasks, artifacts, approvals, evidence, workspace, runs, provider: resolvedProvider, runner };
+  return {
+    db, events, agents, projects, tasks, artifacts, approvals, evidence,
+    executions, workspace, runs, provider: resolvedProvider, bridge, research,
+    execConfig: execCfg, runner,
+  };
 }

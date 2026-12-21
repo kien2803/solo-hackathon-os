@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../app.js';
+import { waitForRun } from '../test-utils.js';
 import type { FastifyInstance } from 'fastify';
 import type { ChatMessage, LLMProvider, LLMResponse } from './providers/types.js';
 
@@ -101,9 +102,10 @@ describe('POST /api/runtime/provider/check', () => {
         method: 'POST', url: `/api/projects/${proj.id}/tasks`,
         payload: { title: 't', assignedAgent: 'research' },
       })).json() as { id: string };
-      const run = (await app.inject({
+      const accepted = (await app.inject({
         method: 'POST', url: `/api/tasks/${task.id}/run`,
-      })).json() as { status: string; error: string };
+      })).json() as { id: string };
+      const run = await waitForRun(app, accepted.id);
       expect(run.status).toBe('failed');
       expect(run.error).not.toContain('secret-upstream-detail');
       expect(run.error).toContain('server log');

@@ -1,7 +1,7 @@
 import type {
   Project, AgentTask, Agent, Artifact, ActivityEvent,
   ApprovalRequest, WorkspaceFile, TaskStatus, AgentRun, ProviderInfo, ProviderCheckResult, TraceStep,
-  EvidenceItem, EvidenceKind, EvidenceStatus,
+  EvidenceItem, EvidenceKind, EvidenceStatus, ExecutionSession,
 } from '@shos/shared';
 
 export class ApiError extends Error {
@@ -117,4 +117,51 @@ export const api = {
   updateEvidence: (id: string, changes: {
     kind?: EvidenceKind; statement?: string; source?: string; status?: EvidenceStatus; notes?: string;
   }) => patch<EvidenceItem>(`/api/evidence/${id}`, changes),
+
+  // execution sessions (M10/M12)
+  delegateTask: (id: string, instructions?: string) =>
+    post<ExecutionSession>(`/api/tasks/${id}/delegate`, instructions ? { instructions } : {}),
+  listExecutions: (projectId: string) => get<ExecutionSession[]>(`/api/projects/${projectId}/executions`),
+  getExecution: (id: string) => get<ExecutionSession>(`/api/executions/${id}`),
+  collectExecution: (id: string) => post<ExecutionSession>(`/api/executions/${id}/collect`),
+  cancelExecution: (id: string) => post<ExecutionSession>(`/api/executions/${id}/cancel`),
+  verifyExecution: (id: string, command?: string) =>
+    post<ExecutionSession>(`/api/executions/${id}/verify`, command ? { command } : {}),
 };
+
+/** Poll a run until it leaves 'running'. Runs are async since M9.1 —
+ *  POST /run returns 202 immediately and the loop finishes in the
+ *  background. */
+export async function pollRun(
+  runId: string,
+  opts: { intervalMs?: number; timeoutMs?: number } = {},
+): Promise<AgentRun> {
+  const interval = opts.intervalMs ?? 1000;
+  const deadline = Date.now() + (opts.timeoutMs ?? 5 * 60_000);
+  for (;;) {
+    const run = await api.getRun(runId);
+    if (run.status !== 'running') return run;
+    if (Date.now() > deadline) {
+      throw new ApiError('POLL_TIMEOUT', 'The run is still going — check back shortly.', 408);
+    }
+    await new Promise(r => setTimeout(r, interval));
+  }
+}
+
+/** Same idea for execution sessions: poll until the worker reports a
+ *  terminal-or-awaiting state. */
+export async function pollExecution(
+  id: string,
+  opts: { intervalMs?: number; timeoutMs?: number } = {},
+): Promise<ExecutionSession> {
+  const interval = opts.intervalMs ?? 1500;
+  const deadline = Date.now() + (opts.timeoutMs ?? 30 * 60_000);
+  for (;;) {
+    const s = await api.getExecution(id);
+    if (s.status !== 'dispatched' && s.status !== 'running') return s;
+    if (Date.now() > deadline) {
+      throw new ApiError('POLL_TIMEOUT', 'The execution session is still running — check back shortly.', 408);
+    }
+    await new Promise(r => setTimeout(r, interval));
+  }
+}

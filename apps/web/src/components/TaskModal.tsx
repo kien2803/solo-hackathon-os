@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../store/useApp';
-import { api, ApiError } from '../api/client';
+import { api, ApiError, pollRun } from '../api/client';
 import { allowedTransitions, TASK_PRIORITIES } from '@shos/shared';
 import type { AgentTask, TaskStatus, ActivityEvent, AgentRun } from '@shos/shared';
 
@@ -22,6 +22,8 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [running, setRunning] = useState(false);
+  const { executions } = useApp();
+  const taskSessions = executions.filter(s => s.taskId === task?.id);
 
   useEffect(() => {
     if (task) {
@@ -61,14 +63,28 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
   const runAgent = async () => {
     setRunning(true); setErr('');
     try {
-      await api.runTask(task!.id);
+      const accepted = await api.runTask(task!.id);
+      await pollRun(accepted.id);
       await refreshProject();
       setRuns(await api.taskRuns(task!.id));
       api.taskEvents(task!.id).then(setHistory).catch(() => {});
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : String(e));
+      await refreshProject().catch(() => {});
     } finally {
       setRunning(false);
+    }
+  };
+
+  const delegate = async () => {
+    setBusy(true); setErr('');
+    try {
+      await api.delegateTask(task!.id);
+      await refreshProject();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : String(e));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -100,6 +116,9 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
   const canRun = !isNew && task.assignedAgent !== 'human' && task.assignedAgent !== 'system'
     && (task.status === 'pending' || task.status === 'in_progress' || task.status === 'failed');
   const canEvaluate = !isNew && (task.status === 'review' || task.status === 'completed');
+  const canDelegate = !isNew && task.assignedAgent === 'builder'
+    && !['completed', 'cancelled'].includes(task.status)
+    && !taskSessions.some(s => ['dispatched', 'running', 'awaiting_collection'].includes(s.status));
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -124,6 +143,12 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
             )}
             {canEvaluate && (
               <button disabled={busy} onClick={evaluate}>Evaluate</button>
+            )}
+            {canDelegate && (
+              <button disabled={busy} onClick={delegate}
+                title="Hand this task to an external coding worker (Orca). Results come back for your review — the task still waits for approval.">
+                ⇗ Delegate to worker
+              </button>
             )}
           </div>
         )}
@@ -190,6 +215,25 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
                     {new Date(r.startedAt).toLocaleString()}
                     {r.tracePath && ' · trace saved'}
                   </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {!isNew && taskSessions.length > 0 && (
+          <div className="field">
+            <label>Execution sessions</label>
+            <div className="timeline" style={{ maxHeight: 160, overflowY: 'auto' }}>
+              {taskSessions.map(s => (
+                <div className="tl-item" key={s.id}>
+                  <span className={`badge ${s.status === 'completed' ? 'completed' : s.status === 'failed' || s.status === 'cancelled' ? 'failed' : 'in_progress'}`}>
+                    {s.status.replace('_', ' ')}
+                  </span>
+                  {' '}<span className="mono dim">{s.backend}{s.backend === 'demo' ? ' · DEMO' : ''}</span>
+                  {s.verifyStatus && <> · verify: <b>{s.verifyStatus}</b></>}
+                  {s.resultSummary && <div style={{ fontSize: 12, marginTop: 4 }}>{s.resultSummary.slice(0, 300)}</div>}
+                  <div className="tl-meta">{new Date(s.createdAt).toLocaleString()}</div>
                 </div>
               ))}
             </div>

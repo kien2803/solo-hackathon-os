@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from './app.js';
+import { waitForRun } from './test-utils.js';
 import type { FastifyInstance } from 'fastify';
 import type { LLMProvider, LLMResponse } from './runtime/providers/types.js';
 import type { EvidenceItem } from '@shos/shared';
@@ -147,7 +148,8 @@ describe('evidence register', () => {
         path: 'research/problem-brief.md', content: '# brief',
       } },
     ];
-    await call('POST', `/api/tasks/${task.id}/run`);
+    const accepted = (await call('POST', `/api/tasks/${task.id}/run`)).body as { id: string };
+    await waitForRun(app, accepted.id);
     const items = (await call('GET', `/api/projects/${p.id}/evidence`)).body as EvidenceItem[];
     expect(items).toHaveLength(1);
     expect(items[0].status).toBe('unverified'); // agent could not self-verify

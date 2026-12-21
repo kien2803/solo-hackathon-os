@@ -1,18 +1,22 @@
 import { now } from '@shos/shared';
-import type { AgentRun, TraceStep } from '@shos/shared';
+import type { AgentRun, AgentTask, Agent, TraceStep } from '@shos/shared';
+import type { ChatMessage } from './providers/types.js';
 import { DomainError } from '../domain/errors.js';
 import type { AgentRegistry } from '../domain/agents.js';
 import type { ArtifactManager } from '../domain/artifacts.js';
+import type { ExecutionService } from '../domain/executions.js';
 import type { ProjectService } from '../domain/projects.js';
 import type { RunService } from '../domain/runs.js';
 import type { TaskService } from '../domain/tasks.js';
 import type { EvidenceService } from '../domain/evidence.js';
 import type { WorkspaceManager } from '../workspace/workspace.js';
+import type { ResearchProvider } from './research.js';
 import { executeTool, toolDefinitionsFor } from './tools.js';
 import type { ToolResult } from './tools.js';
 import { systemPromptFor } from './prompts.js';
 import { buildRunContext } from './context.js';
-import type { ChatMessage, LLMProvider, LLMResponse } from './providers/types.js';
+import type { LLMProvider, LLMResponse } from './providers/types.js';
+import type { ToolDefinition } from './providers/types.js';
 
 // The runner only needs this slice — keeps engine independent of Services.
 export interface RunnerDeps {
@@ -21,8 +25,10 @@ export interface RunnerDeps {
   tasks: TaskService;
   artifacts: ArtifactManager;
   evidence: EvidenceService;
+  executions: ExecutionService;
   runs: RunService;
   workspace: WorkspaceManager;
+  research: ResearchProvider;
 }
 
 // Every execution is bounded — no unbounded agent loops.
@@ -30,14 +36,28 @@ const MAX_ITERATIONS = 10;
 const TIMEOUT_MS = 120_000;
 const MAX_FAILED_RUNS = 3; // bounded retry: after 3 failed/timeout runs, stop
 
+interface PreparedRun {
+  task: AgentTask;
+  agent: Agent;
+  run: AgentRun;
+  messages: ChatMessage[];
+  tools: ToolDefinition[];
+  relatedArtifacts: number;
+}
+
 /**
  * AgentRunner — the single execution path for all agents.
  * Loop: context → LLM → tool calls (capability-gated) → observations →
  * repeat until final text or bounds. Writes a full trace + artifacts and
  * submits the task for review only when it actually produced output.
+ *
+ * M9.1: `runTask` returns as soon as the run is recorded — the loop is
+ * driven in the background. Callers poll `runs.get(run.id)` (or
+ * `waitForRun` in tests) for the terminal state.
  */
 export class AgentRunner {
   private active = new Set<string>(); // one run per task at a time
+  private pending = new Map<string, Promise<void>>(); // runId → loop done
 
   constructor(
     private services: RunnerDeps,
@@ -49,14 +69,41 @@ export class AgentRunner {
       throw new DomainError('RUN_ACTIVE', 'a run is already in progress for this task', 409);
     }
     this.active.add(taskId);
+
+    let prepared: PreparedRun;
     try {
-      return await this.execute(taskId, actor);
-    } finally {
+      prepared = await this.prepare(taskId, actor);
+    } catch (e) {
       this.active.delete(taskId);
+      throw e;
     }
+
+    const done = this.drive(prepared)
+      .catch(err => {
+        // drive() finishes the run record itself; this catch guards against
+        // the unexpected (never leave the task looking active).
+        console.error('[agent-runner] run loop failed:', err);
+      })
+      .finally(() => {
+        this.active.delete(taskId);
+        this.pending.delete(prepared.run.id);
+      });
+    this.pending.set(prepared.run.id, done.then(() => undefined));
+    return prepared.run;
   }
 
-  private async execute(taskId: string, actor: string): Promise<AgentRun> {
+  /** Test/diagnostic helper — resolves once the loop finished. */
+  async waitForRun(runId: string): Promise<AgentRun> {
+    await this.pending.get(runId);
+    return this.services.runs.get(runId);
+  }
+
+  isTaskActive(taskId: string): boolean {
+    return this.active.has(taskId);
+  }
+
+  // ── prepare: all prechecks + run record, synchronous path ──────────────
+  private async prepare(taskId: string, actor: string): Promise<PreparedRun> {
     const s = this.services;
     const task = s.tasks.get(taskId);
     const agentId = task.assignedAgent;
@@ -98,6 +145,21 @@ export class AgentRunner {
       `${agent.name} started on "${task.title}" (${this.provider.name}${this.provider.isDemo ? ' — DEMO' : ''})`,
       taskId, { runId: run.id });
 
+    const tools = toolDefinitionsFor(agent);
+    const ctx = buildRunContext(s, task, agent);
+    ctx.availableTools = tools.map(t => t.name);
+    const messages: ChatMessage[] = [
+      { role: 'system', content: systemPromptFor(agentId) },
+      { role: 'user', content: JSON.stringify({ context: ctx }) },
+    ];
+    return { task, agent, run, messages, tools, relatedArtifacts: ctx.relatedArtifacts.length };
+  }
+
+  // ── drive: the bounded loop + all bookkeeping ───────────────────────────
+  private async drive(prepared: PreparedRun): Promise<AgentRun> {
+    const s = this.services;
+    const { task, agent, run, messages, tools } = prepared;
+
     const trace: { run: AgentRun; steps: TraceStep[] } = { run, steps: [] };
     const step = (kind: TraceStep['kind'], detail: Record<string, unknown>) =>
       trace.steps.push({ at: now(), kind, detail });
@@ -107,14 +169,6 @@ export class AgentRunner {
     let error = '';
     let status: AgentRun['status'] = 'completed';
     let iterations = 0;
-
-    const tools = toolDefinitionsFor(agent);
-    const ctx = buildRunContext(s, task, agent);
-    ctx.availableTools = tools.map(t => t.name);
-    const messages: ChatMessage[] = [
-      { role: 'system', content: systemPromptFor(agentId) },
-      { role: 'user', content: JSON.stringify({ context: ctx }) },
-    ];
 
     const deadline = Date.now() + TIMEOUT_MS;
     try {
@@ -127,7 +181,7 @@ export class AgentRunner {
         iterations++;
         step('llm_call', {
           iteration: iterations, messageCount: messages.length,
-          relatedArtifacts: ctx.relatedArtifacts.length,
+          relatedArtifacts: prepared.relatedArtifacts,
         });
         const resp = await this.generate(messages, tools);
         step('llm_response', {
@@ -146,9 +200,9 @@ export class AgentRunner {
 
         for (const call of resp.toolCalls) {
           step('tool_call', { iteration: iterations, tool: call.name, args: call.arguments });
-          const result: ToolResult = executeTool(
+          const result: ToolResult = await executeTool(
             {
-              services: s, projectId: task.projectId, taskId, agent,
+              services: s, projectId: task.projectId, taskId: task.id, agent,
               onArtifactWritten: () => artifactsWritten++,
             },
             call.name, call.arguments,
@@ -179,19 +233,19 @@ export class AgentRunner {
 
       s.runs.noteEvent(task.projectId,
         status === 'completed' ? 'agent.run_finished' : `agent.run_${status}`,
-        `agent:${agentId}`,
+        `agent:${agent.id}`,
         `${agent.name} ${status} "${task.title}" — ${artifactsWritten} artifact(s), ${iterations} iteration(s)${this.provider.isDemo ? ' [DEMO]' : ''}`,
-        taskId, { runId: run.id, status, artifactsWritten, iterations });
+        task.id, { runId: run.id, status, artifactsWritten, iterations });
 
-      const finalTask = s.tasks.get(taskId).status;
+      const finalTask = s.tasks.get(task.id).status;
       if (status === 'completed' && artifactsWritten > 0 && finalTask === 'in_progress') {
         // Deliverable produced → submit for human review (opens the approval gate).
-        s.tasks.transition(taskId, 'review', 'system',
+        s.tasks.transition(task.id, 'review', 'system',
           `agent run ${run.id} produced ${artifactsWritten} artifact(s)`);
       } else if ((status === 'failed' || status === 'timeout') && finalTask === 'in_progress') {
         // Failure detection: surface it on the board instead of leaving the
         // task looking like work-in-progress.
-        s.tasks.transition(taskId, 'failed', 'system',
+        s.tasks.transition(task.id, 'failed', 'system',
           `agent run ${run.id} ${status}: ${error || 'no artifact produced'}`);
       }
       return finished;
@@ -205,8 +259,8 @@ export class AgentRunner {
         });
       } catch { /* best effort */ }
       try {
-        if (s.tasks.get(taskId).status === 'in_progress') {
-          s.tasks.transition(taskId, 'failed', 'system', 'run bookkeeping failed');
+        if (s.tasks.get(task.id).status === 'in_progress') {
+          s.tasks.transition(task.id, 'failed', 'system', 'run bookkeeping failed');
         }
       } catch { /* best effort */ }
       throw e;
@@ -218,7 +272,7 @@ export class AgentRunner {
   // the server log where it belongs.
   private async generate(
     messages: ChatMessage[],
-    tools: ReturnType<typeof toolDefinitionsFor>,
+    tools: ToolDefinition[],
   ): Promise<LLMResponse> {
     try {
       return await this.provider.generate({ messages, tools });

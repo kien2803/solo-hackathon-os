@@ -187,3 +187,40 @@ export interface EvidenceItem {
   createdAt: string;
   updatedAt: string;
 }
+
+// ── Execution sessions (M10) ──────────────────────────────────────────────
+// A task handoff to an external coding agent (Orca worker). The session is
+// the durable record; results are imported as artifacts + unverified
+// evidence — collection never completes the task, humans still decide.
+
+export type ExecutionStatus =
+  | 'dispatched'
+  | 'running'
+  | 'awaiting_collection'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export const EXECUTION_STATUSES: readonly ExecutionStatus[] = [
+  'dispatched', 'running', 'awaiting_collection', 'completed', 'failed', 'cancelled',
+] as const;
+
+export interface ExecutionSession {
+  id: string;
+  projectId: string;
+  taskId: string | null;
+  agentId: string;
+  /** Which backend produced this — 'orca' | 'demo' | future adapters. */
+  backend: string;
+  status: ExecutionStatus;
+  instructions: string;
+  worktree: string | null;
+  dispatchId: string | null;
+  resultSummary: string;
+  diffSummary: string;
+  verifyCommand: string;
+  verifyStatus: '' | 'passed' | 'failed';
+  verifyOutput: string;
+  createdAt: string;
+  updatedAt: string;
+}

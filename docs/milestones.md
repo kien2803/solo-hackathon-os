@@ -193,6 +193,90 @@ first-run, create, overview, kickoff, existing-user, reload-persistence)
 — the logic-level paths are exercised in code review; there is no web
 test runner in the repo yet.
 
+## M9.1 — Reliability fixes
+
+- Agent runs are asynchronous: `POST /api/tasks/:id/run` and
+  `POST /api/projects/:id/run-next` return `202` with the `AgentRun`
+  record while the engine drives the loop in the background; clients poll
+  `GET /api/runs/:id`. Removes the ~120 s blocking request.
+- Setup guide retry is a real retry: "Try again" re-checks both the app
+  health AND the provider info, not just the health probe.
+- Demo-vs-real is explicit everywhere results are shown: run records carry
+  `demo`, execution sessions carry `backend`, UI badges both.
+- First web test suite (vitest): store behaviour with a mocked API plus
+  the pure setup-status derivation — runs under `npm test` with the rest.
+
+**DoD:** a run returns immediately at 202 and finishes in the background;
+no regressions in the server suite; `npm test` covers the web package.
+
+## M10 — Orca execution bridge
+
+- `execution_sessions` table (migration v6) + `domain/executions.ts` —
+  durable record of every task handoff to an external coding agent.
+- `ExecutionBridge` interface (`runtime/exec/bridge.ts`) with two
+  implementations: `OrcaBridge` (server-side `orca` CLI calls —
+  `orchestration task-create` → `worker-start` → `worker-show`/`worker-read`
+  → `worker-release`/`worker-stop`) and `DemoExecutionBridge` (labelled
+  simulated result; no real code is touched). `SHOS_EXEC_BACKEND` selects;
+  `disabled` rejects every delegation honestly.
+- Typed tool `execution.delegate` — capability gated; only `builder`
+  holds it (migration v6 + seed). Agents never get a shell: delegation is
+  a typed call whose arguments are instructions + context files.
+- `POST /api/tasks/:id/delegate` — the human-initiated path into the same
+  service; one active session per task (idempotent).
+- `GET /api/projects/:id/executions`, `GET /api/executions/:id`
+  (auto-refresh from the bridge), `POST /api/executions/:id/collect`,
+  `POST /api/executions/:id/cancel`.
+- Results never self-complete: `collect` writes the worker output as an
+  artifact under `implementation/exec/<sessionId>.md`, records an
+  `unverified` evidence observation, emits `execution.collected` — the
+  task still waits at `review` for a human decision.
+
+**DoD:** delegate a task → session tracked → collect imports real output
+as artifacts + unverified evidence; the approval gate is unchanged.
+
+## M11 — Research intelligence
+
+- `ResearchProvider` interface (`runtime/research.ts`): `search` +
+  `fetch`. `DemoResearchProvider` emits clearly labelled synthetic
+  results; `BraveResearchProvider` talks to the Brave Search API when
+  `SHOS_SEARCH_PROVIDER=brave` + `SHOS_SEARCH_API_KEY` are set.
+- Typed tools `research.search` + `research.fetch`, capability
+  `research.web` granted to `research` and `innovator` (migration v6 +
+  seed). `fetch` is http/https only, size- and time-bounded.
+- Citations ride the existing evidence register: agents cite URLs via
+  `evidence.record` `source`; prompts updated to require sourced claims.
+
+**DoD:** a research run can search, fetch and cite; demo results are
+labelled; no invented sources.
+
+## M12 — Build & verify
+
+- `POST /api/executions/:id/verify` — runs an allowlisted command
+  (`SHOS_VERIFY_CMDS`, default `npm test,npm run typecheck,npm run build`,
+  plus read-only git inspection) inside the session worktree, bounded by
+  `SHOS_VERIFY_TIMEOUT_MS`. Command is exact-matched against the
+  allowlist — never free-form shell.
+- `collect` also captures `git diff --stat` into the session and the
+  result artifact.
+- Verify outcome stored on the session (`verify_status`,
+  `verify_output` tail) and mirrored into evidence as an `unverified`
+  `benchmark` — humans still confirm.
+
+**DoD:** after an Orca session produces code, one call runs the
+allowlisted checks and the result is visible on the session + evidence.
+
+## M13 — Founder Command Center
+
+- `/command` page + nav: one place to run the team — next-action card
+  (shared selector), pending decisions, live runs, execution sessions
+  with collect/verify/cancel actions, agent status strip, failed tasks,
+  latest events. Auto-refreshes while open; every action reuses the
+  existing APIs — no new decision paths.
+
+**DoD:** a founder can watch the whole team, approve decisions, delegate
+and collect execution results from one screen.
+
 ## Technical risks
 
 | Risk | Mitigation |

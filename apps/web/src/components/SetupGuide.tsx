@@ -42,14 +42,17 @@ export default function SetupGuide({ onNewProject }: { onNewProject: () => void 
     try {
       await api.health();
       setApiUp(true);
+      // Provider info lives on the same server — when it comes back, the
+      // previous fetch failed too, so refresh it here or step 2 stays stale.
+      api.providerInfo().then(setProvider).catch(() => setProvider(null));
     } catch {
       setApiUp(false);
+      setProvider(null);
     }
   };
 
   useEffect(() => {
     checkApi();
-    api.providerInfo().then(setProvider).catch(() => {});
   }, []);
 
   const runCheck = async () => {

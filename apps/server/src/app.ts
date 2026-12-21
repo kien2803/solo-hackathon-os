@@ -9,20 +9,31 @@ import { registerAgentRoutes } from './routes/agents.js';
 import { registerArtifactRoutes } from './routes/artifacts.js';
 import { registerApprovalRoutes } from './routes/approvals.js';
 import { registerEvidenceRoutes } from './routes/evidence.js';
+import { registerExecutionRoutes } from './routes/executions.js';
 import { registerWorkflowRoutes } from './routes/workflow.js';
 import { registerProviderRoutes } from './routes/provider.js';
 import { registerRunRoutes } from './routes/runs.js';
-import type { LlmConfig } from './config.js';
+import type { ExecConfig, LlmConfig, SearchConfig } from './config.js';
 import type { LLMProvider } from './runtime/providers/types.js';
+import type { ExecutionBridge } from './runtime/exec/bridge.js';
+import type { ResearchProvider } from './runtime/research.js';
+
+export interface AppOverrides {
+  exec?: ExecConfig;
+  search?: SearchConfig;
+  bridge?: ExecutionBridge;
+  research?: ResearchProvider;
+}
 
 export function buildApp(
   dataDir: string,
   llm: LlmConfig = { baseUrl: null, apiKey: null, model: null },
   provider?: LLMProvider,
+  overrides: AppOverrides = {},
 ): FastifyInstance {
   const app = Fastify({ logger: false });
   const db = openDatabase(dataDir);
-  const services = buildServices(db, dataDir, llm, provider);
+  const services = buildServices(db, dataDir, llm, provider, overrides);
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof DomainError) {
@@ -46,6 +57,7 @@ export function buildApp(
   registerArtifactRoutes(app, services);
   registerApprovalRoutes(app, services);
   registerEvidenceRoutes(app, services);
+  registerExecutionRoutes(app, services);
   registerWorkflowRoutes(app, services);
   registerProviderRoutes(app, services);
   registerRunRoutes(app, services);

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { buildApp } from './app.js';
+import { waitForRun } from './test-utils.js';
 import { toolDefinitionsFor } from './runtime/tools.js';
 import type { FastifyInstance } from 'fastify';
 import type { Agent, AgentRun, AgentTask, Artifact } from '@shos/shared';
@@ -63,8 +64,9 @@ describe('Dreamer roster', () => {
     expect(byId.get('architect')?.name).toBe('Solution Architect');
     expect(byId.get('builder')?.name).toBe('MVP Builder');
     expect(byId.get('evaluator')?.name).toBe('Critic / Jury Reviewer');
-    // Builder honestly has no code-edit/test-run capability — plans only.
-    expect(byId.get('builder')?.capabilities).toEqual(['workspace.read', 'artifact.write', 'evidence.record']);
+    // Builder honestly has no code-edit/shell — plans + typed delegation only.
+    expect(byId.get('builder')?.capabilities).toEqual(
+      ['workspace.read', 'artifact.write', 'evidence.record', 'execution.delegate']);
   });
 
   it('migration v4 upgrades an existing database without touching legacy IDs', async () => {
@@ -157,7 +159,8 @@ describe('POST /api/projects/:id/run-next', () => {
     const tasks = (await call('GET', `/api/projects/${p.id}/tasks`)).body as AgentTask[];
 
     // First ready task runs → lands in review (approval gate opens).
-    const run = (await call('POST', `/api/projects/${p.id}/run-next`)).body as AgentRun;
+    const accepted = (await call('POST', `/api/projects/${p.id}/run-next`)).body as AgentRun;
+    const run = await waitForRun(app, accepted.id);
     expect(run.status).toBe('completed');
     expect(run.taskId).toBe(tasks[0].id);
     expect((await call('GET', `/api/tasks/${tasks[0].id}`)).body.status).toBe('review');
@@ -169,7 +172,8 @@ describe('POST /api/projects/:id/run-next', () => {
 
     // Approve stage A → run-next picks up stage B.
     await approvePendingTask(p.id, tasks[0].id);
-    const run2 = (await call('POST', `/api/projects/${p.id}/run-next`)).body as AgentRun;
+    const accepted2 = (await call('POST', `/api/projects/${p.id}/run-next`)).body as AgentRun;
+    const run2 = await waitForRun(app, accepted2.id);
     expect(run2.taskId).toBe(tasks[1].id);
     expect(run2.status).toBe('completed');
   });
@@ -189,7 +193,8 @@ describe('full Dreamer chain in demo mode', () => {
     const tasks = (await call('GET', `/api/projects/${p.id}/tasks`)).body as AgentTask[];
 
     for (const task of tasks) {
-      const run = (await call('POST', `/api/tasks/${task.id}/run`)).body as AgentRun;
+      const accepted = (await call('POST', `/api/tasks/${task.id}/run`)).body as AgentRun;
+      const run = await waitForRun(app, accepted.id);
       expect(run.status).toBe('completed');
       await approvePendingTask(p.id, task.id);
     }
@@ -219,7 +224,7 @@ describe('full Dreamer chain in demo mode', () => {
 });
 
 describe('tool allowlist', () => {
-  it('exposes only the four typed tools — no shell/eval/exec', () => {
+  it('exposes only typed tools — no shell/eval/exec', () => {
     const agent = {
       id: 'x', name: 'x', role: 'x', description: '',
       capabilities: ['workspace.read', 'artifact.write', 'evidence.record', 'code.edit', 'test.run',
@@ -233,6 +238,12 @@ describe('tool allowlist', () => {
     const noEvidence = { ...agent, capabilities: ['workspace.read', 'artifact.write'] };
     expect(toolDefinitionsFor(noEvidence).map(t => t.name)).toEqual([
       'workspace.list_files', 'workspace.read_file', 'artifact.write',
+    ]);
+    // New capabilities map to their typed tools — still no shell.
+    const full = { ...agent, capabilities: [...agent.capabilities, 'execution.delegate', 'research.web'] };
+    expect(toolDefinitionsFor(full).map(t => t.name)).toEqual([
+      'workspace.list_files', 'workspace.read_file', 'artifact.write', 'evidence.record',
+      'execution.delegate', 'research.search', 'research.fetch',
     ]);
   });
 });

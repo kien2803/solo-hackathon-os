@@ -2,18 +2,85 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-20 (M9 — Founder Onboarding)
+> Last updated: 2026-12-21 (M9.1–M13 — Execution capability)
 
 ## Where we are
 
 **M1 — Core Workspace ✅** · **M2 — Agent Runtime ✅** · **M3 — First Agent Team ✅**
 **M4 — Quality System ✅** · **M5 — Dreamer Workflow Foundation ✅** ·
 **M6 — Orchestrator & Progress View ✅** · **M7 — Evidence & Readiness ✅** ·
-**M8 — Provider Preflight ✅** · **M9 — Founder Onboarding ✅**
-(rest of M8 hardening pending)
+**M8 — Provider Preflight ✅** · **M9 — Founder Onboarding ✅** ·
+**M9.1 — Reliability ✅** · **M10 — Orca Execution Bridge ✅** ·
+**M11 — Research Intelligence ✅** · **M12 — Build & Verify ✅** ·
+**M13 — Founder Command Center ✅**
 
-Verified working: 76 tests green (21 `shared` + 55 `server`), typecheck + build
-clean.
+Verified working: 96 tests green (21 `shared` + 71 `server` + 4 `web`),
+typecheck + build clean.
+
+**M9.1 — Reliability:**
+
+- **Async runs** — `POST /api/tasks/:id/run` and `run-next` return **202
+  immediately**; the run loop finishes in the background. Poll
+  `GET /api/runs/:id` (web `pollRun` helper does exactly that — Dashboard
+  and TaskModal show "started → finished" instead of blocking ~120 s).
+  `AgentRunner.waitForRun(id)` is the server-side equivalent for tests
+  (`src/test-utils.ts`).
+- **Onboarding retry** — SetupGuide "Try again" now re-fetches provider
+  info, not just health (step 2 used to stay stale after the server came
+  back).
+- **First web test suite** — `src/store/useApp.test.ts` (4 tests, mocked
+  api boundary); `localStorage` stubbed in `src/test-setup.ts`;
+  root `npm test` now runs shared + server + web.
+
+**M10 — Orca Execution Bridge:**
+
+- `execution_sessions` table (migration v6) + `domain/executions.ts`;
+  `runtime/exec/bridge.ts` defines `ExecutionBridge` with two
+  implementations: `OrcaBridge` (server-side `orca` CLI — `orchestration
+  task-create` → `worker-start` → `worker-show/read` →
+  `worker-release`/`worker-stop`, all `--json`) and `DemoExecutionBridge`
+  (labelled fake worktree). `SHOS_EXEC_BACKEND` = `orca|demo|disabled`
+  (default `demo`; `disabled` answers 503 `EXEC_BACKEND_UNAVAILABLE`).
+- Typed tool **`execution.delegate`** — capability held only by `builder`;
+  `CAPABILITY_DENIED` for everyone else (test-covered).
+- Routes: `POST /api/tasks/:id/delegate`, `GET /api/projects/:id/executions`,
+  `GET /api/executions/:id` (auto-refreshes from the backend),
+  `POST .../collect`, `POST .../cancel`.
+- **Collect never completes the task** — it writes the worker's output as
+  a labelled artifact under `implementation/exec/<sessionId>.md` plus
+  `unverified` evidence; the task still waits at `review` for human
+  approval. Same gate as every other path.
+
+**M11 — Research Intelligence:**
+
+- `runtime/research.ts` — `ResearchProvider` interface + `DemoResearch`
+  (deterministic labelled results) + `BraveResearch` (real
+  `api.search.brave.com`, `SHOS_SEARCH_PROVIDER=brave` +
+  `SHOS_SEARCH_API_KEY`).
+- Tools `research.search` + `research.fetch`, gated by the new
+  `research.web` capability (research + innovator agents).
+  `research.fetch` refuses non-http(s) URLs.
+
+**M12 — Build & Verify:**
+
+- `POST /api/executions/:id/verify { command? }` — runs one allowlisted
+  command (`SHOS_VERIFY_CMDS`, default `npm test, npm run typecheck,
+  npm run build, git status --porcelain, git diff --stat`) inside the
+  session worktree. Exact-match allowlist — no free-form shell.
+  Outcome lands on the session **and** as an `unverified` benchmark
+  evidence item.
+- Collect captures `git diff --stat` for real worktrees.
+
+**M13 — Founder Command Center:**
+
+- `/command` page — next-action card (same shared `deriveNextAction`),
+  live runs + execution sessions with inline Collect/Verify/Cancel,
+  pending decisions, agent status, audit tail. Pure re-surface of
+  existing APIs — no new state.
+
+Env vars added: `SHOS_EXEC_BACKEND`, `SHOS_EXEC_ORCA_BIN`,
+`SHOS_EXEC_ORCA_AGENT`, `SHOS_SEARCH_PROVIDER`, `SHOS_SEARCH_API_KEY`,
+`SHOS_VERIFY_CMDS` — see `apps/server/src/config.ts`.
 
 **M9 adds the first-run setup guide** (`components/SetupGuide.tsx`):
 
@@ -163,23 +230,20 @@ Known limitation already on the M8 list: `run-next` / `tasks/:id/run`
 await the full run (up to ~120 s) — fine locally, needs async runs for
 hardening.
 
-## What's next — M8: Production hardening (only if the workflow proves useful)
+## What's next (see `docs/milestones.md`)
 
-Ordered checklist (see `docs/milestones.md`):
-
-- [x] Provider preflight — done (see above).
+- [ ] Real run-through: set `SHOS_EXEC_BACKEND=orca` + `SHOS_LLM_*`,
+      hand a builder task to an Orca worker, collect + verify + approve.
 - [ ] Provider config polish, request observability, rate limits, error UX.
-- [ ] Code-editing integration ONLY with explicit scoped permissions,
-      diffs, tests, human approval — no shell access as a shortcut.
-- [ ] **DoD:** the workflow is genuinely useful on a real hackathon
-      first — then harden.
+- [ ] M14+ — whatever the first real execution session exposes
+      (verify coverage, worktree hygiene, session timeouts).
 
 ## How to resume
 
 ```bash
 cd "solo-hackathon-os"
 npm install            # if needed
-npm test               # expect 76 green
+npm test               # expect 96 green (21 shared + 71 server + 4 web)
 npm run dev:server     # API → http://127.0.0.1:3210
 npm run dev:web        # UI  → http://localhost:5173
 ```
@@ -196,13 +260,15 @@ To use a real LLM: set `SHOS_LLM_BASE_URL` (e.g. `https://api.openai.com/v1`),
 | Domain services (+ RunService) | `apps/server/src/domain/*.ts` |
 | Agent roster (seed) | `apps/server/src/domain/agents.ts` |
 | Wiring | `apps/server/src/services.ts` |
-| DB schema + migrations (v4: roster, v5: evidence) | `apps/server/src/db/database.ts` |
+| DB schema + migrations (v4: roster, v5: evidence, v6: executions) | `apps/server/src/db/database.ts` |
 | Agent runtime | `apps/server/src/runtime/` |
 | Role prompts + output paths | `apps/server/src/runtime/prompts.ts` |
 | Plan proposal validation | `apps/server/src/runtime/plan.ts` |
 | Progress report builder | `apps/server/src/domain/progress.ts` |
 | Evidence register | `apps/server/src/domain/evidence.ts` |
 | Readiness rubric + demo checklist | `apps/server/src/domain/readiness.ts` |
+| Execution sessions (Orca bridge) | `apps/server/src/domain/executions.ts`, `src/runtime/exec/bridge.ts` |
+| Research provider (demo + Brave) | `apps/server/src/runtime/research.ts` |
 | Workspace boundary (+ templates) | `apps/server/src/workspace/workspace.ts` |
 | Shared ready-task rule + next-action selector | `packages/shared/src/next-action.ts` |
 | Provider info + preflight | `apps/server/src/routes/provider.ts` |

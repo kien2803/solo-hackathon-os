@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type {
   Project, AgentTask, Agent, Artifact, ActivityEvent,
-  ApprovalRequest, TaskStatus, EvidenceItem,
+  ApprovalRequest, TaskStatus, EvidenceItem, ExecutionSession,
 } from '@shos/shared';
 import { api } from '../api/client';
 
@@ -15,6 +15,7 @@ interface AppState {
   events: ActivityEvent[];
   approvals: ApprovalRequest[];
   evidence: EvidenceItem[];
+  executions: ExecutionSession[];
   loading: boolean;
   error: string | null;
   /** First-run setup guide dismissed (persisted — UI preference, not data). */
@@ -36,7 +37,7 @@ interface AppState {
 
 export const useApp = create<AppState>()(persist((set, get) => ({
   projects: [], currentProjectId: null,
-  tasks: [], agents: [], artifacts: [], events: [], approvals: [], evidence: [],
+  tasks: [], agents: [], artifacts: [], events: [], approvals: [], evidence: [], executions: [],
   loading: false, error: null, guideDismissed: false,
 
   bootstrap: async () => {
@@ -55,7 +56,7 @@ export const useApp = create<AppState>()(persist((set, get) => ({
   },
 
   selectProject: async (id) => {
-    set({ currentProjectId: id, tasks: [], artifacts: [], events: [], approvals: [], evidence: [] });
+    set({ currentProjectId: id, tasks: [], artifacts: [], events: [], approvals: [], evidence: [], executions: [] });
     if (id) await get().refreshProject();
   },
 
@@ -64,12 +65,12 @@ export const useApp = create<AppState>()(persist((set, get) => ({
     if (!pid) return;
     set({ loading: true });
     try {
-      const [tasks, artifacts, events, approvals, agents, evidence] = await Promise.all([
+      const [tasks, artifacts, events, approvals, agents, evidence, executions] = await Promise.all([
         api.listTasks(pid), api.listArtifacts(pid),
         api.listEvents(pid), api.listApprovals(pid), api.listAgents(),
-        api.listEvidence(pid),
+        api.listEvidence(pid), api.listExecutions(pid),
       ]);
-      set({ tasks, artifacts, events, approvals, agents, evidence, loading: false, error: null });
+      set({ tasks, artifacts, events, approvals, agents, evidence, executions, loading: false, error: null });
     } catch (e) {
       set({ loading: false, error: (e as Error).message });
     }

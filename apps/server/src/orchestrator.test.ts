@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from './app.js';
+import { waitForRun } from './test-utils.js';
 import type { FastifyInstance } from 'fastify';
 import type { LLMProvider, LLMResponse } from './runtime/providers/types.js';
 import type { AgentRun, AgentTask, ApprovalRequest, Artifact } from '@shos/shared';
@@ -172,7 +173,8 @@ describe('orchestrator-proposed plan end-to-end', () => {
 
     // Human drives the plan: run-next + approve per stage.
     for (const task of tasks) {
-      const run = (await call('POST', `/api/projects/${p.id}/run-next`)).body as AgentRun;
+      const accepted = (await call('POST', `/api/projects/${p.id}/run-next`)).body as AgentRun;
+      const run = await waitForRun(app, accepted.id);
       expect(run.status).toBe('completed');
       expect(run.taskId).toBe(task.id);
       expect(run.tracePath).toBeTruthy(); // trace evidence exists

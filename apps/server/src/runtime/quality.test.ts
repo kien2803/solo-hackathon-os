@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../app.js';
+import { waitForRun } from '../test-utils.js';
 import type { FastifyInstance } from 'fastify';
 import type { LLMProvider } from './providers/types.js';
 
@@ -56,7 +57,8 @@ async function setupTask() {
 describe('M4 quality system', () => {
   it('marks the task failed when a run fails, with the run + trace as evidence', async () => {
     const { task } = await setupTask();
-    const run = (await call('POST', `/api/tasks/${task.id}/run`)).body;
+    const accepted = (await call('POST', `/api/tasks/${task.id}/run`)).body;
+    const run = await waitForRun(app, accepted.id);
     expect(run.status).toBe('failed');
     // Provider error detail is masked in run records (see B5) — the raw
     // 'provider exploded' stays in the server log.
@@ -73,7 +75,7 @@ describe('M4 quality system', () => {
     for (let i = 0; i < 3; i++) {
       const res = await call('POST', `/api/tasks/${task.id}/run`);
       expect(res.status).toBe(202);
-      expect(res.body.status).toBe('failed');
+      expect((await waitForRun(app, res.body.id)).status).toBe('failed');
     }
     const res = await call('POST', `/api/tasks/${task.id}/run`);
     expect(res.status).toBe(409);
@@ -82,7 +84,8 @@ describe('M4 quality system', () => {
 
   it('escalates a failed run to the Debugger with evidence', async () => {
     const { proj, task } = await setupTask();
-    const run = (await call('POST', `/api/tasks/${task.id}/run`)).body;
+    const accepted = (await call('POST', `/api/tasks/${task.id}/run`)).body;
+    const run = await waitForRun(app, accepted.id);
     const res = await call('POST', `/api/runs/${run.id}/escalate`);
     expect(res.status).toBe(201);
     expect(res.body.assignedAgent).toBe('debugger');
@@ -110,6 +113,7 @@ describe('M4 quality system', () => {
         headers: { 'content-type': 'application/json' } })).json() as { id: string };
       const r = (await good.inject({ method: 'POST', url: `/api/tasks/${t.id}/run` }))
         .json() as { id: string };
+      await waitForRun(good, r.id);
       const res = await good.inject({ method: 'POST', url: `/api/runs/${r.id}/escalate` });
       expect(res.statusCode).toBe(400);
       expect((res.json() as { code: string }).code).toBe('NOT_FAILED');

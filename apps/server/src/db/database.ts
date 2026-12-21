@@ -217,6 +217,41 @@ const MIGRATIONS: { version: number; sql: string }[] = [
         AND capabilities NOT LIKE '%evidence.record%';
     `,
   },
+  {
+    version: 6,
+    // M10+M11: execution sessions + new typed capabilities.
+    // `execution.delegate` — handoff to an external coding agent (Orca
+    // worker); only the MVP Builder holds it. `research.web` — bounded web
+    // search/fetch; the Strategist and Innovation Researcher hold it.
+    sql: `
+      CREATE TABLE execution_sessions (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id),
+        task_id TEXT REFERENCES tasks(id),
+        agent_id TEXT NOT NULL,
+        backend TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'dispatched',
+        instructions TEXT NOT NULL,
+        worktree TEXT,
+        dispatch_id TEXT,
+        result_summary TEXT NOT NULL DEFAULT '',
+        diff_summary TEXT NOT NULL DEFAULT '',
+        verify_command TEXT NOT NULL DEFAULT '',
+        verify_status TEXT NOT NULL DEFAULT '',
+        verify_output TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_exec_project ON execution_sessions(project_id, status);
+      CREATE INDEX idx_exec_task ON execution_sessions(task_id);
+
+      UPDATE agents SET capabilities = '["workspace.read","artifact.write","evidence.record","execution.delegate"]'
+      WHERE id = 'builder' AND capabilities NOT LIKE '%execution.delegate%';
+
+      UPDATE agents SET capabilities = '["workspace.read","artifact.write","evidence.record","research.web"]'
+      WHERE id IN ('research','innovator') AND capabilities NOT LIKE '%research.web%';
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

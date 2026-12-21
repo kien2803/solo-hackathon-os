@@ -1,0 +1,307 @@
+import { exec } from 'node:child_process';
+import type { DatabaseSync } from 'node:sqlite';
+import { newId, now } from '@shos/shared';
+import type { ExecutionSession, ExecutionStatus } from '@shos/shared';
+import { notFound, DomainError } from './errors.js';
+import type { EventLog } from './event-log.js';
+import type { TaskService } from './tasks.js';
+import type { ArtifactManager } from './artifacts.js';
+import type { EvidenceService } from './evidence.js';
+import type { ExecutionBridge } from '../runtime/exec/bridge.js';
+import type { ExecConfig } from '../config.js';
+
+interface SessionRow {
+  id: string; project_id: string; task_id: string | null; agent_id: string;
+  backend: string; status: string; instructions: string;
+  worktree: string | null; dispatch_id: string | null;
+  result_summary: string; diff_summary: string;
+  verify_command: string; verify_status: string; verify_output: string;
+  created_at: string; updated_at: string;
+}
+
+function toSession(r: SessionRow): ExecutionSession {
+  return {
+    id: r.id, projectId: r.project_id, taskId: r.task_id, agentId: r.agent_id,
+    backend: r.backend, status: r.status as ExecutionStatus,
+    instructions: r.instructions, worktree: r.worktree, dispatchId: r.dispatch_id,
+    resultSummary: r.result_summary, diffSummary: r.diff_summary,
+    verifyCommand: r.verify_command,
+    verifyStatus: r.verify_status as ExecutionSession['verifyStatus'],
+    verifyOutput: r.verify_output,
+    createdAt: r.created_at, updatedAt: r.updated_at,
+  };
+}
+
+const ACTIVE: ExecutionStatus[] = ['dispatched', 'running', 'awaiting_collection'];
+const RESULT_PATH = (id: string) => `implementation/exec/${id}.md`;
+
+/**
+ * ExecutionService — durable handoff between a Solo Hackathon OS task and
+ * an external coding agent.
+ *
+ * Invariants preserved here:
+ * - Agents delegate through the typed `execution.delegate` tool only; the
+ *   bridge is server-side, so the "no agent shell" rule holds.
+ * - A collected result becomes an artifact + `unverified` evidence — the
+ *   task never self-completes; the review/approval gate decides.
+ * - Every state change appends an event.
+ */
+export class ExecutionService {
+  // Wired post-construction (executions ↔ tasks cycle via services.ts).
+  tasks!: TaskService;
+
+  constructor(
+    private db: DatabaseSync,
+    private events: EventLog,
+    private artifacts: ArtifactManager,
+    private evidence: EvidenceService,
+    private bridge: ExecutionBridge,
+    private cfg: ExecConfig,
+  ) {}
+
+  list(projectId: string): ExecutionSession[] {
+    const rows = this.db.prepare(
+      'SELECT * FROM execution_sessions WHERE project_id = ? ORDER BY created_at DESC',
+    ).all(projectId) as unknown as SessionRow[];
+    return rows.map(toSession);
+  }
+
+  get(id: string): ExecutionSession {
+    const row = this.db.prepare(
+      'SELECT * FROM execution_sessions WHERE id = ?',
+    ).get(id) as SessionRow | undefined;
+    if (!row) throw notFound(`Execution session '${id}'`);
+    return toSession(row);
+  }
+
+  activeForTask(taskId: string): ExecutionSession | null {
+    const row = this.db.prepare(
+      `SELECT * FROM execution_sessions WHERE task_id = ? AND status IN ('dispatched','running','awaiting_collection')
+       ORDER BY created_at DESC LIMIT 1`,
+    ).get(taskId) as SessionRow | undefined;
+    return row ? toSession(row) : null;
+  }
+
+  /**
+   * Create a session and dispatch it to the backend. Idempotent per task:
+   * a second call while a session is still active returns that session.
+   */
+  async delegate(input: {
+    projectId: string; taskId?: string; agentId: string;
+    instructions: string; workdir?: string;
+  }, actor: string): Promise<ExecutionSession> {
+    if (!input.instructions.trim()) {
+      throw new DomainError('BAD_INPUT', 'delegation instructions are required');
+    }
+    if (input.taskId) {
+      const existing = this.activeForTask(input.taskId);
+      if (existing) return existing;
+    }
+
+    const t = now();
+    const id = newId('exec');
+    this.insert({
+      id, projectId: input.projectId, taskId: input.taskId ?? null,
+      agentId: input.agentId, backend: this.bridge.name, status: 'dispatched',
+      instructions: input.instructions, worktree: null, dispatchId: null,
+      resultSummary: '', diffSummary: '',
+      verifyCommand: '', verifyStatus: '', verifyOutput: '',
+      createdAt: t, updatedAt: t,
+    });
+    this.events.append(input.projectId, 'execution.delegated', actor,
+      `Execution session ${id} delegated to ${this.bridge.name}${this.bridge.isDemo ? ' (DEMO backend)' : ''}`,
+      { taskId: input.taskId ?? null, data: { sessionId: id, backend: this.bridge.name } });
+
+    try {
+      const outcome = await this.bridge.dispatch({
+        sessionId: id,
+        title: input.taskId ? this.safeTaskTitle(input.taskId) : `Delegation ${id}`,
+        instructions: input.instructions,
+        projectDir: input.workdir ?? '',
+      });
+      this.patch(id, {
+        status: 'running',
+        dispatchId: outcome.dispatchId,
+        worktree: outcome.worktree,
+      });
+    } catch (e) {
+      // Dispatch failure is a real outcome, not a hidden one — mark the
+      // session failed and surface the error to the caller.
+      this.patch(id, { status: 'failed', resultSummary: (e as Error).message });
+      this.events.append(input.projectId, 'execution.dispatch_failed', actor,
+        `Execution session ${id} failed to dispatch: ${(e as Error).message}`,
+        { taskId: input.taskId ?? null, data: { sessionId: id } });
+      throw e;
+    }
+    return this.get(id);
+  }
+
+  /** Ask the backend for a fresh status; returns the updated session. */
+  async refresh(id: string): Promise<ExecutionSession> {
+    const s = this.get(id);
+    if (!ACTIVE.includes(s.status)) return s;
+    const next = await this.bridge.status(s);
+    if (next === 'unknown') return s;
+    const mapped: ExecutionStatus =
+      next === 'done' ? 'awaiting_collection'
+      : next === 'failed' ? 'failed'
+      : next === 'running' ? 'running' : s.status;
+    if (mapped !== s.status) {
+      this.patch(id, { status: mapped });
+      if (mapped === 'awaiting_collection') {
+        this.events.append(s.projectId, 'execution.result_ready', 'system',
+          `Execution session ${id} finished — result ready to collect`,
+          { taskId: s.taskId, data: { sessionId: id } });
+      } else if (mapped === 'failed') {
+        this.events.append(s.projectId, 'execution.failed', 'system',
+          `Execution session ${id} reported failure`,
+          { taskId: s.taskId, data: { sessionId: id } });
+      }
+    }
+    return this.get(id);
+  }
+
+  /**
+   * Pull the worker's output into the project: artifact under
+   * implementation/exec/, an unverified evidence observation, and a link
+   * back to the task. The task itself is untouched — review decides.
+   */
+  async collect(id: string, actor = 'human'): Promise<ExecutionSession> {
+    const s = await this.refresh(id);
+    if (s.status === 'completed') return s;
+    if (s.status === 'cancelled' || s.status === 'failed') {
+      throw new DomainError('EXEC_STATE',
+        `session is ${s.status} — nothing to collect`, 409);
+    }
+    if (s.status !== 'awaiting_collection') {
+      throw new DomainError('EXEC_STATE',
+        `session is still ${s.status} — wait for the worker to finish`, 409);
+    }
+
+    const { output, diffSummary } = await this.bridge.collect(s);
+    const demoLabel = this.bridge.isDemo
+      ? '> ⚠️ DEMO EXECUTION — simulated by the demo backend, not a real coding agent.\n\n'
+      : '';
+    const doc =
+      `${demoLabel}# Execution result — ${s.id}\n\n` +
+      `**Backend:** ${s.backend}\n` +
+      `**Dispatched:** ${s.createdAt}\n` +
+      (s.worktree ? `**Worktree:** ${s.worktree}\n` : '') +
+      (s.taskId ? `**Task:** ${s.taskId}\n` : '') +
+      `\n## Instructions\n\n${s.instructions}\n\n` +
+      `## Worker output (tail)\n\n\`\`\`\n${output || '(no output captured)'}\n\`\`\`\n` +
+      (diffSummary ? `\n## Diff summary\n\n\`\`\`\n${diffSummary}\n\`\`\`\n` : '');
+
+    const artifact = this.artifacts.create({
+      projectId: s.projectId,
+      path: RESULT_PATH(s.id),
+      name: `Execution result ${s.id}`,
+      content: doc,
+      sourceTaskId: s.taskId ?? undefined,
+    }, `agent:${s.agentId}`);
+    if (s.taskId) this.tasks.linkArtifact(s.taskId, artifact.id);
+
+    this.evidence.create({
+      projectId: s.projectId,
+      kind: 'observation',
+      statement: `Coding agent ${this.bridge.isDemo ? '(DEMO) ' : ''}executed instructions "${s.instructions.slice(0, 120)}"${diffSummary ? ' with file changes' : ''}.`,
+      source: `execution session ${s.id} (${s.backend})${this.bridge.isDemo ? ' — simulated' : ''}`,
+      status: 'unverified',
+      notes: 'Review the result artifact before relying on this claim.',
+    }, `agent:${s.agentId}`);
+
+    this.patch(id, { status: 'completed', resultSummary: output.slice(0, 4_000), diffSummary });
+    this.events.append(s.projectId, 'execution.collected', actor,
+      `Execution session ${id} collected → ${RESULT_PATH(id)}${this.bridge.isDemo ? ' [DEMO]' : ''}`,
+      { taskId: s.taskId, data: { sessionId: id, artifactId: artifact.id } });
+    return this.get(id);
+  }
+
+  /**
+   * M12 — run one allowlisted verify command inside the session worktree.
+   * The command is exact-matched against SHOS_VERIFY_CMDS; there is no
+   * free-form shell. Outcome is stored on the session and mirrored into
+   * evidence as an unverified benchmark.
+   */
+  async verify(id: string, command?: string, actor = 'human'): Promise<ExecutionSession> {
+    const s = this.get(id);
+    const cmd = (command ?? this.cfg.verifyCommands[0]).trim();
+    if (!this.cfg.verifyCommands.includes(cmd)) {
+      throw new DomainError('BAD_INPUT',
+        `command not in the verify allowlist (SHOS_VERIFY_CMDS): ${cmd}`);
+    }
+    if (!s.worktree) {
+      throw new DomainError('EXEC_STATE',
+        'session has no worktree — nothing to verify in', 409);
+    }
+
+    const outcome = await new Promise<{ code: number; output: string }>((resolve) => {
+      exec(cmd, { cwd: s.worktree!, timeout: this.cfg.verifyTimeoutMs, maxBuffer: 2 * 1024 * 1024 },
+        (err, stdout, stderr) => {
+          const code = err && typeof err.code === 'number' ? err.code : err ? 1 : 0;
+          resolve({ code, output: (stdout + (stderr ? `\n${stderr}` : '')).slice(-16_000) });
+        });
+    });
+    const passed = outcome.code === 0;
+    this.patch(id, {
+      verifyCommand: cmd,
+      verifyStatus: passed ? 'passed' : 'failed',
+      verifyOutput: outcome.output,
+    });
+    this.evidence.create({
+      projectId: s.projectId,
+      kind: 'benchmark',
+      statement: `Verify "${cmd}" ${passed ? 'passed' : `failed (exit ${outcome.code})`} in worktree ${s.worktree}.`,
+      source: `verify:${cmd} @ ${s.worktree}`,
+      status: 'unverified',
+      notes: `Session ${s.id}; output tail stored on the session.`,
+    }, actor);
+    this.events.append(s.projectId, 'execution.verified', actor,
+      `Verify "${cmd}" → ${passed ? 'PASSED' : 'FAILED'} for session ${id}`,
+      { taskId: s.taskId, data: { sessionId: id, exitCode: outcome.code } });
+    return this.get(id);
+  }
+
+  async cancel(id: string, actor = 'human'): Promise<ExecutionSession> {
+    const s = this.get(id);
+    if (!ACTIVE.includes(s.status)) {
+      throw new DomainError('EXEC_STATE', `session is already ${s.status}`, 409);
+    }
+    await this.bridge.stop(s);
+    this.patch(id, { status: 'cancelled' });
+    this.events.append(s.projectId, 'execution.cancelled', actor,
+      `Execution session ${id} cancelled`,
+      { taskId: s.taskId, data: { sessionId: id } });
+    return this.get(id);
+  }
+
+  private safeTaskTitle(taskId: string): string {
+    try { return this.tasks.get(taskId).title; } catch { return `Task ${taskId}`; }
+  }
+
+  private insert(s: ExecutionSession): void {
+    this.db.prepare(`
+      INSERT INTO execution_sessions (id, project_id, task_id, agent_id, backend, status,
+        instructions, worktree, dispatch_id, result_summary, diff_summary,
+        verify_command, verify_status, verify_output, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(s.id, s.projectId, s.taskId, s.agentId, s.backend, s.status,
+      s.instructions, s.worktree, s.dispatchId, s.resultSummary, s.diffSummary,
+      s.verifyCommand, s.verifyStatus, s.verifyOutput, s.createdAt, s.updatedAt);
+  }
+
+  private patch(id: string, p: Partial<Pick<ExecutionSession,
+    'status' | 'worktree' | 'dispatchId' | 'resultSummary' | 'diffSummary' |
+    'verifyCommand' | 'verifyStatus' | 'verifyOutput'>>): void {
+    const cur = this.get(id);
+    const next = { ...cur, ...p, updatedAt: now() };
+    this.db.prepare(`
+      UPDATE execution_sessions SET status = ?, worktree = ?, dispatch_id = ?,
+        result_summary = ?, diff_summary = ?, verify_command = ?,
+        verify_status = ?, verify_output = ?, updated_at = ?
+      WHERE id = ?
+    `).run(next.status, next.worktree, next.dispatchId, next.resultSummary,
+      next.diffSummary, next.verifyCommand, next.verifyStatus, next.verifyOutput,
+      next.updatedAt, id);
+  }
+}

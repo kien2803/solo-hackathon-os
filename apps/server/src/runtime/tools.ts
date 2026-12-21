@@ -26,7 +26,7 @@ interface ToolContext {
 interface ToolSpec {
   def: ToolDefinition;
   requiredCapability: string;
-  run: (ctx: ToolContext, args: Record<string, unknown>) => ToolResult;
+  run: (ctx: ToolContext, args: Record<string, unknown>) => ToolResult | Promise<ToolResult>;
 }
 
 function strArg(args: Record<string, unknown>, name: string): string {
@@ -137,13 +137,104 @@ const TOOLS: ToolSpec[] = [
       return { ok: true, data: { evidenceId: item.id, status: item.status } };
     },
   },
+  {
+    // M10: hand a well-specified slice of work to an external coding agent
+    // (Orca worker). The agent never gets a shell — this typed call asks
+    // the server-side bridge to dispatch a supervised worker; results come
+    // back for human collection and review, not to this run.
+    requiredCapability: 'execution.delegate',
+    def: {
+      name: 'execution.delegate',
+      description:
+        'Delegate an implementation slice to an external coding agent. It runs outside this task in its own worktree; results are collected by the human afterwards. Never claim the work was done — the delegate reports back separately.',
+      parameters: {
+        type: 'object',
+        properties: {
+          instructions: { type: 'string', description: 'self-contained instructions for the coding agent: goal, files to touch, acceptance criteria' },
+        },
+        required: ['instructions'],
+      },
+    },
+    run: async (ctx, args) => {
+      const instructions = strArg(args, 'instructions');
+      const session = await ctx.services.executions.delegate({
+        projectId: ctx.projectId,
+        taskId: ctx.taskId,
+        agentId: ctx.agent.id,
+        instructions,
+      }, `agent:${ctx.agent.id}`);
+      return {
+        ok: true,
+        data: {
+          sessionId: session.id,
+          backend: session.backend,
+          status: session.status,
+          note: 'Results are collected by the human — do not report them yourself.',
+        },
+      };
+    },
+  },
+  {
+    // M11: bounded web search. Results carry URLs — cite them through
+    // evidence.record rather than asserting facts unsourced.
+    requiredCapability: 'research.web',
+    def: {
+      name: 'research.search',
+      description: 'Search the web for sources on a topic. Returns titles, URLs and snippets — cite the URL via evidence.record.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'search query' },
+          limit: { type: 'number', description: 'max results (default 5, max 10)' },
+        },
+        required: ['query'],
+      },
+    },
+    run: async (ctx, args) => {
+      const query = strArg(args, 'query');
+      const limit = typeof args.limit === 'number' ? Math.min(Math.max(1, args.limit), 10) : 5;
+      const results = await ctx.services.research.search(query, limit);
+      return {
+        ok: true,
+        data: {
+          demo: ctx.services.research.isDemo || undefined,
+          results,
+        },
+      };
+    },
+  },
+  {
+    requiredCapability: 'research.web',
+    def: {
+      name: 'research.fetch',
+      description: 'Fetch a web page and extract its text (http/https only, size-bounded). Use for citation snippets.',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: 'http(s) URL to fetch' },
+        },
+        required: ['url'],
+      },
+    },
+    run: async (ctx, args) => {
+      const page = await ctx.services.research.fetch(strArg(args, 'url'));
+      return {
+        ok: true,
+        data: {
+          demo: ctx.services.research.isDemo || undefined,
+          url: page.url, title: page.title,
+          text: page.text.slice(0, 4_000), truncated: page.truncated,
+        },
+      };
+    },
+  },
 ];
 
 export function toolDefinitionsFor(agent: Agent): ToolDefinition[] {
   return TOOLS.filter(t => agent.capabilities.includes(t.requiredCapability)).map(t => t.def);
 }
 
-export function executeTool(ctx: ToolContext, name: string, args: Record<string, unknown>): ToolResult {
+export async function executeTool(ctx: ToolContext, name: string, args: Record<string, unknown>): Promise<ToolResult> {
   const spec = TOOLS.find(t => t.def.name === name);
   if (!spec) return { ok: false, error: `unknown tool '${name}'` };
   if (!ctx.agent.capabilities.includes(spec.requiredCapability)) {
@@ -153,7 +244,7 @@ export function executeTool(ctx: ToolContext, name: string, args: Record<string,
     };
   }
   try {
-    return spec.run(ctx, args);
+    return await spec.run(ctx, args);
   } catch (e) {
     const err = e as DomainError | Error;
     return { ok: false, error: `${(err as DomainError).code ?? 'TOOL_ERROR'}: ${err.message}` };

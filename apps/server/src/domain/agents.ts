@@ -33,13 +33,13 @@ const SEED_AGENTS: Omit<Agent, 'status' | 'currentTaskId' | 'createdAt'>[] = [
   {
     id: 'research', name: 'Product Strategist', role: 'Product Strategy',
     description: 'Defines users, pain, current workflow, alternatives, willingness-to-pay hypotheses, validation plan. Delivers research/problem-brief.md.',
-    capabilities: ['workspace.read', 'artifact.write', 'evidence.record'],
+    capabilities: ['workspace.read', 'artifact.write', 'evidence.record', 'research.web'],
     model: null,
   },
   {
     id: 'innovator', name: 'Innovation Researcher', role: 'Innovation Research',
     description: 'Explores solution concepts, meaningful differentiation, AI necessity, organizer API fit, risks. Delivers innovation/solution-concept.md.',
-    capabilities: ['workspace.read', 'artifact.write', 'evidence.record'],
+    capabilities: ['workspace.read', 'artifact.write', 'evidence.record', 'research.web'],
     model: null,
   },
   {
@@ -50,8 +50,8 @@ const SEED_AGENTS: Omit<Agent, 'status' | 'currentTaskId' | 'createdAt'>[] = [
   },
   {
     id: 'builder', name: 'MVP Builder', role: 'MVP Planning',
-    description: 'Turns approved design into an MVP backlog, acceptance criteria, build sequence, and coding-agent prompts. Delivers implementation/mvp-build-plan.md.',
-    capabilities: ['workspace.read', 'artifact.write', 'evidence.record'],
+    description: 'Turns approved design into an MVP backlog, acceptance criteria, build sequence, and coding-agent prompts. Can delegate slices to an external coding agent via execution.delegate; results return for human review. Delivers implementation/mvp-build-plan.md.',
+    capabilities: ['workspace.read', 'artifact.write', 'evidence.record', 'execution.delegate'],
     model: null,
   },
   {

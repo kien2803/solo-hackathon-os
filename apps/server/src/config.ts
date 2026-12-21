@@ -9,6 +9,8 @@ export interface ServerConfig {
   port: number;
   dataDir: string;
   llm: LlmConfig;
+  exec: ExecConfig;
+  search: SearchConfig;
 }
 
 export interface LlmConfig {
@@ -17,7 +19,32 @@ export interface LlmConfig {
   model: string | null;
 }
 
+// M10: how task handoffs reach an external coding agent.
+// backend: 'orca' (real Orca workers via the CLI) | 'demo' (labelled
+// simulated result, no code touched) | 'disabled' (always fails).
+export interface ExecConfig {
+  backend: 'orca' | 'demo' | 'disabled';
+  orcaBin: string;
+  orcaAgent: string;
+  dispatchTimeoutMs: number;
+  pollTimeoutMs: number;
+  verifyCommands: string[];
+  verifyTimeoutMs: number;
+}
+
+// M11: external research provider. Same pattern as the LLM provider:
+// unset → demo provider with labelled synthetic output.
+export interface SearchConfig {
+  provider: string | null;
+  apiKey: string | null;
+  fetchTimeoutMs: number;
+  fetchMaxChars: number;
+}
+
+const DEFAULT_VERIFY_CMDS = 'npm test,npm run typecheck,npm run build,git status --porcelain,git diff --stat';
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
+  const backend = (env.SHOS_EXEC_BACKEND ?? 'orca') as ExecConfig['backend'];
   return {
     port: Number(env.SHOS_PORT ?? 3210),
     dataDir: env.SHOS_DATA_DIR ?? path.join(repoRoot, 'data'),
@@ -25,6 +52,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       baseUrl: env.SHOS_LLM_BASE_URL ?? null,
       apiKey: env.SHOS_LLM_API_KEY ?? null,
       model: env.SHOS_LLM_MODEL ?? null,
+    },
+    exec: {
+      backend: ['orca', 'demo', 'disabled'].includes(backend) ? backend : 'orca',
+      orcaBin: env.SHOS_ORCA_BIN ?? 'orca',
+      orcaAgent: env.SHOS_ORCA_AGENT ?? 'codex',
+      dispatchTimeoutMs: Number(env.SHOS_EXEC_DISPATCH_TIMEOUT_MS ?? 120_000),
+      pollTimeoutMs: Number(env.SHOS_EXEC_POLL_TIMEOUT_MS ?? 15_000),
+      verifyCommands: (env.SHOS_VERIFY_CMDS ?? DEFAULT_VERIFY_CMDS)
+        .split(',').map(s => s.trim()).filter(Boolean),
+      verifyTimeoutMs: Number(env.SHOS_VERIFY_TIMEOUT_MS ?? 300_000),
+    },
+    search: {
+      provider: env.SHOS_SEARCH_PROVIDER ?? null,
+      apiKey: env.SHOS_SEARCH_API_KEY ?? null,
+      fetchTimeoutMs: Number(env.SHOS_SEARCH_FETCH_TIMEOUT_MS ?? 10_000),
+      fetchMaxChars: Number(env.SHOS_SEARCH_FETCH_MAX_CHARS ?? 40_000),
     },
   };
 }

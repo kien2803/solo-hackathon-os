@@ -16,3 +16,7 @@ Flag anything you want reversed.
 | 9 | No LLM code in M1 | Demo Mode lands with the runtime in M2 | by design |
 | 10 | Agent `capabilities` array = tool allowlist | M2 Tool Executor enforces per-agent permissions | additive |
 | 11 | Workspace under `data/workspaces/` | All mutable state in one gitignored root | config (`SHOS_DATA_DIR`) |
+| 12 | Execution capability prioritized over remaining M8 hardening | The workflow is only useful once agents can execute; rate limits/observability deferred to post-M13 | yes — revisit after a real hackathon |
+| 13 | Execution handoff via Orca CLI, server-side | Agents never get a shell: `execution.delegate` is a typed call; the server spawns `orca` workers; results return as artifacts + unverified evidence, approval gate unchanged | yes — `SHOS_EXEC_BACKEND` swap |
+| 14 | Async agent runs (202 + poll) | Blocking ~120 s requests break under real providers and Orca sessions; poll `GET /api/runs/:id` instead | yes — API shape unchanged |
+| 15 | External research behind `ResearchProvider` | Same pattern as LLMProvider: demo labels itself, Brave adapter behind env config; fetch is http/https-only and bounded | yes — config |

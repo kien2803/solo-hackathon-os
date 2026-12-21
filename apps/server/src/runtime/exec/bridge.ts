@@ -219,7 +219,8 @@ export class OrcaBridge implements ExecutionBridge {
       receipt = {};
     }
     const worker = receipt.result ?? {};
-    const { worktree, worktreeId } = worktreeFromEffects(worker.effects ?? worker.residualResources);
+    const { worktree, worktreeId } = worktreeFromEffects(
+      worker.effects?.length ? worker.effects : worker.residualResources);
     if (receipt.ok === false || !worker.dispatchId || worker.state === 'failed') {
       const residuals = (worker.residualResources ?? []).length
         ? ` — residual resources: ${(worker.residualResources ?? [])

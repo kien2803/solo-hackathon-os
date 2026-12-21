@@ -49,7 +49,7 @@ function gatherFacts(s: {
 
   const lines: string[] = [];
   lines.push(`Tasks: ${tasks.length} total — ` +
-    ['pending', 'in_progress', 'review', 'done', 'failed']
+    ['pending', 'in_progress', 'review', 'completed', 'blocked', 'failed']
       .map(st => `${st}: ${tasks.filter(t => t.status === st).length}`).join(', '));
   if (tasks.filter(t => t.status === 'failed').length) {
     for (const t of tasks.filter(t => t.status === 'failed')) {

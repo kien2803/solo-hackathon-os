@@ -256,7 +256,7 @@ export class ExecutionService {
    */
   async verify(id: string, command?: string, actor = 'human'): Promise<ExecutionSession> {
     const s = this.get(id);
-    const cmd = (command ?? this.cfg.verifyCommands[0]).trim();
+    const cmd = (command ?? this.cfg.verifyCommands[0] ?? '').trim();
     if (!this.cfg.verifyCommands.includes(cmd)) {
       throw new DomainError('BAD_INPUT',
         `command not in the verify allowlist (SHOS_VERIFY_CMDS): ${cmd}`);

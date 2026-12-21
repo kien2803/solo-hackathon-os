@@ -178,8 +178,8 @@ export class DevinBridge implements ExecutionBridge {
   /** ACU actually consumed — an ACTUAL metric from the session doc. */
   async usage(session: ExecutionSession): Promise<{ acus: number | null }> {
     if (!session.dispatchId) return { acus: null };
-    const { org } = this.requireCreds();
     try {
+      const { org } = this.requireCreds();
       const doc = await this.req<DevinSessionDoc>(
         'GET', this.sessionPath(org, session.dispatchId));
       return { acus: doc.acus_consumed ?? null };
@@ -202,8 +202,8 @@ export class DevinBridge implements ExecutionBridge {
    *  stopped, so the caller records 'abandoned', never 'stopped'. */
   async stop(session: ExecutionSession): Promise<StopOutcome> {
     if (!session.dispatchId) return 'stopped';
-    const { org } = this.requireCreds();
     try {
+      const { org } = this.requireCreds();
       await this.req('DELETE', this.sessionPath(org, session.dispatchId));
       return 'stopped';
     } catch {

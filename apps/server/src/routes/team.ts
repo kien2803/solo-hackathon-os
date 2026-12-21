@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { DomainError } from '../domain/errors.js';
 import type { Services } from '../services.js';
 
 // Phase 3 — team room + handoffs + Team Reporter.
@@ -22,8 +23,10 @@ export function registerTeamRoutes(app: FastifyInstance, s: Services): void {
     const projectId = (req.params as { id: string }).id;
     s.projects.get(projectId); // 404
     const { content, language } = req.body as { content: string; language?: string };
-    s.board.post(projectId, 'founder', 'human', content.trim());
-    const answer = await s.reporter.answer(projectId, content, language ?? 'vi');
+    const trimmed = content.trim();
+    if (!trimmed) throw new DomainError('BAD_INPUT', 'message content is required');
+    s.board.post(projectId, 'founder', 'human', trimmed);
+    const answer = await s.reporter.answer(projectId, trimmed, language ?? 'vi');
     reply.code(201);
     return answer;
   });

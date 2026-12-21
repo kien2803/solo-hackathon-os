@@ -188,5 +188,15 @@ describe('team reporter (Phase 3)', () => {
     expect(userMsg).toContain('Tasks:');
     expect(userMsg).toContain('Pending decisions:');
     expect(userMsg).toContain('Recent activity');
+
+    // The digest must count the real terminal status — 'completed', not
+    // a fictitious 'done' bucket (regression: completed tasks were
+    // invisible to the Reporter).
+    const approvals = (await call('GET', `/api/projects/${p.id}/approvals`)).body as { id: string }[];
+    await call('POST', `/api/approvals/${approvals[0].id}/decide`, { decision: 'approved' });
+    await call('POST', `/api/projects/${p.id}/team/report`, { language: 'en' });
+    const digest2 = scripted.seen[scripted.seen.length - 1]
+      .find(m => m.role === 'user')?.content ?? '';
+    expect(digest2).toContain('completed: 1');
   });
 });

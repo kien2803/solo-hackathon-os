@@ -168,7 +168,9 @@ describe('repository registry', () => {
       name: 'app', kind: 'local_path', locator: 'C:/code/app',
     })).body as ProjectRepository;
     expect(r1.id).toBeTruthy();
-    expect(r1.isDefault).toBe(false);
+    // The first repo a project registers auto-defaults — otherwise
+    // resolveFor() finds nothing and delegations fail REPO_REQUIRED.
+    expect(r1.isDefault).toBe(true);
 
     const r2 = (await call('POST', `/api/projects/${p.id}/repositories`, {
       name: 'lib', kind: 'local_path', locator: 'C:/code/lib', isDefault: true,

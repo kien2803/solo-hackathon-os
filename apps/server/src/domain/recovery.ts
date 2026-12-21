@@ -25,6 +25,7 @@ export function reconcileOnBoot(db: DatabaseSync, events: EventLog): {
     "SELECT id, project_id, task_id FROM agent_runs WHERE status = 'running'",
   ).all() as { id: string; project_id: string; task_id: string }[];
 
+  let agentsFreed = 0;
   db.exec('BEGIN');
   try {
     db.prepare(`
@@ -32,10 +33,10 @@ export function reconcileOnBoot(db: DatabaseSync, events: EventLog): {
         error = 'interrupted by server restart'
       WHERE status = 'running'
     `).run(now());
-    db.prepare(`
+    agentsFreed = Number(db.prepare(`
       UPDATE agents SET status = 'idle', current_task_id = NULL
       WHERE status = 'working'
-    `).run();
+    `).run().changes);
     db.prepare('DELETE FROM usage_reservations WHERE expires_at <= ?')
       .run(now());
     db.exec('COMMIT');
@@ -60,8 +61,5 @@ export function reconcileOnBoot(db: DatabaseSync, events: EventLog): {
       { taskId: s.task_id, data: { sessionId: s.id } });
   }
 
-  const agentsFreed = staleRuns.length > 0
-    ? (db.prepare("SELECT changes() AS n").get() as { n: number }).n
-    : 0;
   return { runsFailed: staleRuns.length, agentsFreed, sessionsPending: pending.length };
 }

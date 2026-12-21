@@ -81,7 +81,8 @@ export class ExecutionService {
   // Wired post-construction — project exec routing + repo isolation.
   projects!: { execBackendOf(projectId: string): string };
   repositories!: {
-    resolveFor(projectId: string, repoId?: string | null): { id: string; locator: string } | null;
+    resolveFor(projectId: string, repoId?: string | null):
+      { id: string; kind: string; locator: string } | null;
   };
 
   constructor(
@@ -156,6 +157,13 @@ export class ExecutionService {
       ?? (this.projects.execBackendOf(input.projectId) || this.defaultBackend);
     const bridge = this.bridges.get(backendName);
     if (!bridge) {
+      // An explicitly requested backend that isn't registered is a client
+      // error (400); a configured default that isn't registered is a
+      // server fault (503).
+      if (input.backend) {
+        throw new DomainError('BAD_INPUT',
+          `unknown execution backend '${backendName}'`, 400);
+      }
       throw new DomainError('EXEC_BACKEND_UNAVAILABLE',
         `execution backend '${backendName}' is not configured`, 503);
     }
@@ -164,9 +172,17 @@ export class ExecutionService {
     // the Founder registered for this project — never a raw path. A
     // backend that needs a local checkout (orca) requires one.
     const repo = this.repositories.resolveFor(input.projectId, input.repoId ?? null);
-    if (bridge.name === 'orca' && !repo) {
-      throw new DomainError('REPO_REQUIRED',
-        'no repository registered for this project — register one before delegating to Orca workers', 400);
+    if (bridge.name === 'orca') {
+      if (!repo) {
+        throw new DomainError('REPO_REQUIRED',
+          'no repository registered for this project — register one before delegating to Orca workers', 400);
+      }
+      // Orca creates a worktree inside a local checkout — a git_remote
+      // URL is not a filesystem path it can use.
+      if (repo.kind !== 'local_path') {
+        throw new DomainError('BAD_INPUT',
+          `repo '${repo.id}' is a ${repo.kind} — Orca workers need a local_path repository`, 400);
+      }
     }
     // Blueprint V1 §3.5 + Phase 7: EVERY real (non-demo) backend needs a
     // visible Founder confirmation — real execution is controlled, not
@@ -198,6 +214,18 @@ export class ExecutionService {
       { taskId: input.taskId ?? null, data: { sessionId: id, backend: bridge.name, repoId: repo?.id ?? null } });
 
     try {
+      // Phase 8: hold the requested ACU cap BEFORE the first await — a
+      // reservation placed after dispatch leaves a window where a
+      // concurrent delegation's checkDevinSession can't see this hold
+      // and both overshoot the budget. Released on dispatch failure
+      // below; reconciled to actual when the session ends.
+      if (bridge.name === 'devin' && this.cfg.devinMaxAcu) {
+        this.usage?.reserve({
+          projectId: input.projectId, taskId: input.taskId ?? null,
+          executionSessionId: id, kind: 'devin_acu',
+          units: this.cfg.devinMaxAcu, ttlMs: 6 * 60 * 60_000,
+        });
+      }
       const outcome = await bridge.dispatch({
         sessionId: id,
         title: input.taskId ? this.safeTaskTitle(input.taskId) : `Delegation ${id}`,
@@ -218,16 +246,6 @@ export class ExecutionService {
         provider: bridge.name, kind: 'session_count',
         units: 1, metricSource: 'actual',
       });
-      // Phase 8: hold the requested ACU cap as a reservation so concurrent
-      // Devin delegations can't overshoot a project ACU budget; settled
-      // (reconciled to the provider-reported figure) when the session ends.
-      if (bridge.name === 'devin' && this.cfg.devinMaxAcu) {
-        this.usage?.reserve({
-          projectId: input.projectId, taskId: input.taskId ?? null,
-          executionSessionId: id, kind: 'devin_acu',
-          units: this.cfg.devinMaxAcu, ttlMs: 6 * 60 * 60_000,
-        });
-      }
     } catch (e) {
       // Dispatch failure is a real outcome, not a hidden one — mark the
       // session failed and surface the error to the caller.

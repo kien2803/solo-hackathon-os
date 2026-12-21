@@ -69,7 +69,11 @@ export class RepositoryRegistry {
       ? path.resolve(input.locator.trim())
       : input.locator.trim();
     const id = newId('repo');
-    const isDefault = input.isDefault ? 1 : 0;
+    // The first repo a project registers becomes the default — otherwise
+    // resolveFor() finds nothing and every delegation fails REPO_REQUIRED
+    // even though a repo exists.
+    const isDefault =
+      (input.isDefault || this.list(input.projectId).length === 0) ? 1 : 0;
     this.db.exec('BEGIN');
     try {
       if (isDefault) {

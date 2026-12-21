@@ -99,11 +99,37 @@ export class BraveResearchProvider implements ResearchProvider {
     if (!res.ok) {
       throw new DomainError('RESEARCH_FETCH', `fetch failed (HTTP ${res.status})`, 502);
     }
-    const html = (await res.text()).slice(0, this.cfg.fetchMaxChars * 4);
+    // Bounded read: res.text() loads the entire body into memory before
+    // the cap applies — an unbounded page on an agent-controlled URL
+    // could OOM the server. Read one byte past the cap to detect
+    // truncation, then drop the excess.
+    const maxBytes = this.cfg.fetchMaxChars * 4;
+    const raw = await readBounded(res, maxBytes + 1);
+    const truncated = raw.length > maxBytes;
+    const html = truncated ? raw.slice(0, maxBytes) : raw;
     const title = html.match(/<title[^>]*>([^<]{0,200})<\/title>/i)?.[1]?.trim() ?? url;
     const text = stripHtml(html).slice(0, this.cfg.fetchMaxChars);
-    return { url: res.url || url, title, text, truncated: html.length >= this.cfg.fetchMaxChars * 4 };
+    return { url: res.url || url, title, text, truncated };
   }
+}
+
+// Stream the response body with a byte cap — never holds more than
+// `cap` decoded characters in memory.
+async function readBounded(res: Response, cap: number): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let out = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done || out.length >= cap) break;
+      out += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+  return out;
 }
 
 function assertHttpUrl(url: string): string {

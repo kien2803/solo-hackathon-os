@@ -11,6 +11,7 @@ export interface ServerConfig {
   llm: LlmConfig;
   exec: ExecConfig;
   search: SearchConfig;
+  skillsDir: string;
 }
 
 export interface LlmConfig {
@@ -74,5 +75,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       fetchTimeoutMs: Number(env.SHOS_SEARCH_FETCH_TIMEOUT_MS ?? 10_000),
       fetchMaxChars: Number(env.SHOS_SEARCH_FETCH_MAX_CHARS ?? 40_000),
     },
+    skillsDir: env.SHOS_SKILLS_DIR ?? path.join(repoRoot, 'skills'),
   };
 }

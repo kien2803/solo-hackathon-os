@@ -3,7 +3,7 @@ import { loadConfig } from './config.js';
 
 const config = loadConfig();
 const app = buildApp(config.dataDir, config.llm, undefined, {
-  exec: config.exec, search: config.search,
+  exec: config.exec, search: config.search, skillsDir: config.skillsDir,
 });
 
 app.listen({ port: config.port, host: '127.0.0.1' }).then(() => {

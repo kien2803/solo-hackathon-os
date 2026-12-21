@@ -1,0 +1,13 @@
+{
+  "skillId": "project-context",
+  "version": "1.0.0",
+  "kind": "shared",
+  "description": "How a run's project/task context block is structured and what the output-path contract means.",
+  "activation": "applied to every agent run",
+  "requiredInputs": ["project", "task", "artifact index"],
+  "workflow": ["read the JSON context block", "inspect the workspace before writing", "write to the given output path"],
+  "expectedOutputs": [],
+  "suggestedTools": ["workspace.list_files", "workspace.read_file"],
+  "requiredCapabilities": ["workspace.read"],
+  "evaluation": { "criteria": ["agent reads context before writing", "output lands at the declared path"] }
+}

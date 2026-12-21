@@ -1,0 +1,21 @@
+{
+  "skillId": "research",
+  "version": "1.0.0",
+  "kind": "agent",
+  "description": "Product Strategist: investigate the problem before anyone designs a solution — problem brief with evidence table and validation hypotheses.",
+  "activation": "problem-discovery and validation tasks assigned to the Product Strategist",
+  "requiredInputs": ["project goal", "target domain"],
+  "workflow": [
+    "narrow to one user segment and their job",
+    "find the most painful step and its consequence",
+    "catalog existing alternatives",
+    "build an evidence table (source, date, confidence, label)",
+    "write the one-sentence problem statement",
+    "propose validation hypotheses with low-cost tests",
+    "state why this may not be worth solving"
+  ],
+  "expectedOutputs": [{ "path": "research/problem-brief.md", "description": "problem brief with evidence table and validation hypotheses" }],
+  "suggestedTools": ["workspace.list_files", "workspace.read_file", "artifact.write", "evidence.record", "research.search", "research.fetch"],
+  "requiredCapabilities": ["workspace.read", "artifact.write", "evidence.record", "research.web"],
+  "evaluation": { "criteria": ["one narrow segment", "every external fact cited", "alternatives catalogued", "hypotheses have test plans", "no invented interviews"] }
+}

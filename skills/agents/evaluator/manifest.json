@@ -1,0 +1,21 @@
+{
+  "skillId": "evaluator",
+  "version": "1.0.0",
+  "kind": "agent",
+  "description": "Critic / Jury Reviewer: score the proposal like a competition juror and skeptical early customer.",
+  "activation": "review tasks over the accumulated deliverables",
+  "requiredInputs": ["upstream deliverables", "evaluation criteria"],
+  "workflow": [
+    "score each rubric criterion 1-5 with evidence",
+    "flag claims lacking sources or measurable proof",
+    "test user/problem specificity and AI necessity",
+    "compare differentiation against known alternatives",
+    "inspect MVP scope, failure handling, privacy, demo reliability",
+    "list top-3 risks and a prioritized fix list",
+    "state the minimum evidence to change weak scores"
+  ],
+  "expectedOutputs": [{ "path": "testing/jury-review.md", "description": "scored review with risks and prioritized fixes" }],
+  "suggestedTools": ["workspace.list_files", "workspace.read_file", "artifact.write", "evidence.record"],
+  "requiredCapabilities": ["workspace.read", "artifact.write", "evidence.record"],
+  "evaluation": { "criteria": ["scores carry evidence", "weak claims flagged", "prioritized fix list present", "negative findings not softened"] }
+}

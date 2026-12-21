@@ -1,0 +1,13 @@
+{
+  "skillId": "evidence-standards",
+  "version": "1.0.0",
+  "kind": "shared",
+  "description": "Labelling rules for claims: verified vs unverified, and the ban on invented evidence.",
+  "activation": "applied to every agent run",
+  "requiredInputs": [],
+  "workflow": ["separate facts from assumptions", "record claims via evidence.record", "never fabricate sources or results"],
+  "expectedOutputs": [],
+  "suggestedTools": ["evidence.record"],
+  "requiredCapabilities": ["evidence.record"],
+  "evaluation": { "criteria": ["no invented evidence", "claims carry sources", "unverifiable claims are labelled"] }
+}

@@ -297,12 +297,28 @@ and collect execution results from one screen.
   backend default `demo`; mutating calls pass `--retry-request` for
   idempotent recovery.
 
-## Phase 1 — Agent Skill Architecture (planned)
+## Phase 1 — Agent Skill Architecture ✅ done
 
-Skills as versioned packs (`skills/agents/<id>/manifest.json` +
-`instructions.md` + workflows/templates/evaluations). Registry loads +
-checksums; resolver picks active packs per agent; effective tools =
-skill requirements ∩ `agent.capabilities` — skills never self-grant.
+- `skills/` tree: 7 agent packs + 3 shared packs
+  (`project-context`, `evidence-standards`, `communication-standards`);
+  each has `manifest.json` (id, semver, activation, inputs, workflow,
+  outputs, suggestedTools, requiredCapabilities, evaluation criteria)
+  + `instructions.md`.
+- `SkillRegistry` — loads packs, validates manifests (known tools,
+  suggested tool's capability declared), sha256 checksums, upserts the
+  `skills` table, seeds `agent_skill_assignments` (migration v8).
+- `SkillResolver` — effective tools = ∪suggestedTools ∩ agent.capabilities;
+  uncovered requirements surface as warnings on the resolved set and in
+  the `agent.run_started` event. Skills never self-grant.
+- Engine consumes resolved instructions + tools; unassigned agents fall
+  back to the legacy prompt + full allowlist.
+- API: `GET /api/skills`, `GET /api/agents/:id/skills` (assignments +
+  resolved), `POST/DELETE /api/agents/:id/skills`. `SHOS_SKILLS_DIR`
+  overrides the pack root.
+
+**DoD:** all seven agents have versioned skill packs; tool access is
+permission-controlled independently of skills (orchestrator resolves to
+zero tools with warnings); 10 new tests green.
 
 ## Phase 2 — Agent Chat (planned)
 

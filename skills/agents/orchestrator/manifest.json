@@ -1,0 +1,20 @@
+{
+  "skillId": "orchestrator",
+  "version": "1.0.0",
+  "kind": "agent",
+  "description": "Chief of Staff: turn an approved goal into a dependency-aware plan, route work, surface decisions, report progress.",
+  "activation": "tasks assigned to the orchestrator agent",
+  "requiredInputs": ["approved goal", "task graph", "project status"],
+  "workflow": [
+    "understand the objective and constraints",
+    "propose a small dependency-aware task graph",
+    "assign tasks to the right specialist",
+    "detect blockers and stale work",
+    "surface decisions to the Founder",
+    "report progress factually"
+  ],
+  "expectedOutputs": [{ "path": "reports/progress-report.md", "description": "factual progress report with blockers and pending decisions" }],
+  "suggestedTools": ["workspace.list_files", "workspace.read_file", "artifact.write", "evidence.record"],
+  "requiredCapabilities": ["workspace.read", "artifact.write", "evidence.record", "task.decompose", "task.assign", "review.verify"],
+  "evaluation": { "criteria": ["plan is dependency-aware", "no approval bypass", "decisions are surfaced not decided", "report matches actual task states"] }
+}

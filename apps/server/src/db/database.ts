@@ -262,6 +262,36 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       ALTER TABLE execution_sessions ADD COLUMN worktree_id TEXT;
     `,
   },
+  {
+    version: 8,
+    // Blueprint V1 Phase 1: skill packs are versioned repo files; the DB
+    // tracks what was loaded (checksum detects drift) and which packs are
+    // assigned to which agent. Assignments never grant capabilities —
+    // the resolver intersects suggested tools with agent.capabilities.
+    sql: `
+      CREATE TABLE skills (
+        id TEXT PRIMARY KEY,              -- 'skillId@version'
+        skill_id TEXT NOT NULL,
+        version TEXT NOT NULL,
+        kind TEXT NOT NULL,               -- 'agent' | 'shared'
+        description TEXT NOT NULL DEFAULT '',
+        checksum TEXT NOT NULL,
+        path TEXT NOT NULL,               -- repo-relative pack dir
+        manifest TEXT NOT NULL,           -- full manifest JSON
+        enabled INTEGER NOT NULL DEFAULT 1,
+        updated_at TEXT NOT NULL,
+        UNIQUE(skill_id, version)
+      );
+
+      CREATE TABLE agent_skill_assignments (
+        agent_id TEXT NOT NULL,
+        skill_id TEXT NOT NULL REFERENCES skills(id),
+        assigned_by TEXT NOT NULL DEFAULT 'system',
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (agent_id, skill_id)
+      );
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

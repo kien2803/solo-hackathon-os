@@ -228,3 +228,65 @@ export interface ExecutionSession {
   createdAt: string;
   updatedAt: string;
 }
+
+// ── Agent skills (Blueprint V1 Phase 1) ─────────────────────────────────────
+// Skill content lives in versioned repo files (skills/<kind>/<id>/); the DB
+// tracks assignments, active versions and checksums. A skill may REQUIRE
+// tools — it can never GRANT them. Effective tools = skills' suggested tools
+// ∩ the agent's Founder-approved capabilities.
+
+export interface SkillManifest {
+  skillId: string;
+  version: string;
+  kind: 'agent' | 'shared';
+  description: string;
+  /** When this pack applies (e.g. "any run assigned to the agent"). */
+  activation: string;
+  requiredInputs: string[];
+  workflow: string[];
+  expectedOutputs: { path: string; description: string }[];
+  /** Tool names the pack is designed around — granted only if the agent's
+   *  capabilities already allow them. */
+  suggestedTools: string[];
+  /** Capabilities the pack needs to fully function; missing ones surface as
+   *  resolver warnings — they are never auto-granted. */
+  requiredCapabilities: string[];
+  evaluation: { criteria: string[] };
+}
+
+export interface Skill {
+  /** `${skillId}@${version}` — unique row id. */
+  id: string;
+  skillId: string;
+  version: string;
+  kind: 'agent' | 'shared';
+  description: string;
+  /** sha256 of manifest + instructions — detects file drift. */
+  checksum: string;
+  /** Repo-relative pack directory. */
+  path: string;
+  enabled: boolean;
+  updatedAt: string;
+}
+
+export interface SkillAssignment {
+  agentId: string;
+  /** skills.id (`skillId@version`). */
+  skillId: string;
+  assignedBy: string;
+  createdAt: string;
+}
+
+/** What the engine actually runs with for one agent. */
+export interface ResolvedSkillSet {
+  agentId: string;
+  /** Assigned skill ids in `skillId@version` form (audit provenance). */
+  skillIds: string[];
+  /** Composed system prompt: shared packs + agent pack. */
+  instructions: string;
+  /** Effective tool names: suggestedTools ∩ agent capabilities. */
+  toolNames: string[];
+  /** Skill requirements the agent's capabilities don't cover — surfaced
+   *  honestly, never silently granted. */
+  warnings: string[];
+}

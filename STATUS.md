@@ -2,7 +2,7 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-21 (M9.1–M13 — Execution capability)
+> Last updated: 2026-12-21 (Blueprint V1 — Phase 1 done, Phase 2 next)
 
 ## Where we are
 
@@ -14,8 +14,36 @@
 **M11 — Research Intelligence ✅** · **M12 — Build & Verify ✅** ·
 **M13 — Founder Command Center ✅**
 
-Verified working: 96 tests green (21 `shared` + 71 `server` + 4 `web`),
+**Blueprint V1 (docs/BLUEPRINT_V1.md): Phase 0 ✅ · Phase 1 ✅** ·
+Phases 2–6 pending (agent chat, team collaboration, Devin+usage, workspace, regression).
+
+Verified working: 107 tests green (21 `shared` + 82 `server` + 4 `web`),
 typecheck + build clean.
+
+**Phase 1 — Agent Skill Architecture:**
+
+- `skills/agents/<id>/{manifest.json,instructions.md}` × 7 +
+  `skills/shared/{project-context,evidence-standards,communication-standards}` —
+  versioned packs hold the system prompts (content moved out of prompts.ts).
+- `SkillRegistry` loads + validates manifests (semver, known tools only,
+  every suggested tool's capability declared), sha256 checksums, upserts
+  `skills` + seeds `agent_skill_assignments` (migration v8).
+- `SkillResolver` composes instructions (shared packs → agent pack) and
+  computes effective tools = suggestedTools ∩ agent.capabilities.
+  Uncovered requirements → warnings on the resolved set + run event —
+  never silently granted. Unassigned agents fall back to the legacy
+  prompt + full capability allowlist.
+- Engine consumes the resolved set; `run_started` events carry
+  `skills` + `skillWarnings` for audit.
+- API: `GET /api/skills`, `GET/POST/DELETE /api/agents/:id/skills[/skill]`.
+- Orchestrator honestly shows zero tools (no tool-backed capabilities).
+
+**Phase 0 — Baseline & hardening (committed 6c44244):** real Orca CLI
+contract verified (`{ok,result}` envelope, run→task→worker lifecycle,
+`--setup run`, `--retry-request`), honest stop semantics
+(`worker-stop` confirmed vs `worker-abandon` fenced — `stopOutcome` in
+cancel events), migration v7 (`run_id`, `worktree_id`), `SHOS_EXEC_*`
+env names, default backend `demo`.
 
 **M9.1 — Reliability:**
 

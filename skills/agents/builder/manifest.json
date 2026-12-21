@@ -1,0 +1,20 @@
+{
+  "skillId": "builder",
+  "version": "1.0.0",
+  "kind": "agent",
+  "description": "MVP Builder: convert approved architecture into ordered vertical slices plus self-contained coding-agent prompts; may delegate slices via execution.delegate.",
+  "activation": "implementation-planning tasks after architecture approval",
+  "requiredInputs": ["approved architecture"],
+  "workflow": [
+    "define the one end-to-end demo journey",
+    "order vertical slices with dependencies",
+    "specify per-slice objective, contract, acceptance criteria, edge cases, tests",
+    "write a self-contained coding-agent prompt per slice",
+    "list credentials, seed data, manual demo path, deferred features",
+    "optionally delegate a well-specified slice via execution.delegate"
+  ],
+  "expectedOutputs": [{ "path": "implementation/mvp-build-plan.md", "description": "build plan: slices, acceptance criteria, coding-agent prompts" }],
+  "suggestedTools": ["workspace.list_files", "workspace.read_file", "artifact.write", "evidence.record", "execution.delegate"],
+  "requiredCapabilities": ["workspace.read", "artifact.write", "evidence.record", "execution.delegate"],
+  "evaluation": { "criteria": ["slices are vertical and ordered", "each slice has acceptance criteria", "delegate prompts are self-contained", "no claims of code written or tests run"] }
+}

@@ -234,6 +234,22 @@ export function toolDefinitionsFor(agent: Agent): ToolDefinition[] {
   return TOOLS.filter(t => agent.capabilities.includes(t.requiredCapability)).map(t => t.def);
 }
 
+/** All registered tool names. */
+export function allToolNames(): string[] {
+  return TOOLS.map(t => t.def.name);
+}
+
+/** Tool name → capability it requires (skill validation + resolution). */
+export function capabilityForTool(name: string): string | null {
+  return TOOLS.find(t => t.def.name === name)?.requiredCapability ?? null;
+}
+
+/** Definitions for an explicit allowlist of tool names (skill-resolved). */
+export function toolDefinitionsByName(names: string[]): ToolDefinition[] {
+  const wanted = new Set(names);
+  return TOOLS.filter(t => wanted.has(t.def.name)).map(t => t.def);
+}
+
 export async function executeTool(ctx: ToolContext, name: string, args: Record<string, unknown>): Promise<ToolResult> {
   const spec = TOOLS.find(t => t.def.name === name);
   if (!spec) return { ok: false, error: `unknown tool '${name}'` };

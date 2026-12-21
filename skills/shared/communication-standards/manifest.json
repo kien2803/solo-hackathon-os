@@ -1,0 +1,13 @@
+{
+  "skillId": "communication-standards",
+  "version": "1.0.0",
+  "kind": "shared",
+  "description": "Output contract: one primary artifact plus a short final summary; no self-approval.",
+  "activation": "applied to every agent run",
+  "requiredInputs": [],
+  "workflow": ["produce exactly one primary artifact", "end with a short plain-text summary", "never self-declare completion"],
+  "expectedOutputs": [],
+  "suggestedTools": ["artifact.write"],
+  "requiredCapabilities": ["artifact.write"],
+  "evaluation": { "criteria": ["exactly one primary artifact", "final reply is a short summary", "no completion self-claims"] }
+}

@@ -11,9 +11,9 @@ import type { TaskService } from '../domain/tasks.js';
 import type { EvidenceService } from '../domain/evidence.js';
 import type { WorkspaceManager } from '../workspace/workspace.js';
 import type { ResearchProvider } from './research.js';
-import { executeTool, toolDefinitionsFor } from './tools.js';
+import type { SkillResolver } from '../skills/resolver.js';
+import { executeTool, toolDefinitionsByName } from './tools.js';
 import type { ToolResult } from './tools.js';
-import { systemPromptFor } from './prompts.js';
 import { buildRunContext } from './context.js';
 import type { LLMProvider, LLMResponse } from './providers/types.js';
 import type { ToolDefinition } from './providers/types.js';
@@ -29,6 +29,7 @@ export interface RunnerDeps {
   runs: RunService;
   workspace: WorkspaceManager;
   research: ResearchProvider;
+  skills: SkillResolver;
 }
 
 // Every execution is bounded — no unbounded agent loops.
@@ -141,15 +142,19 @@ export class AgentRunner {
       projectId: task.projectId, taskId, agentId,
       provider: this.provider.name, demo: this.provider.isDemo,
     });
+    // Skill resolution (Phase 1): the run's prompt and tool list come from
+    // the agent's assigned skill packs — effective tools = suggested ∩
+    // capabilities. Resolver warnings are recorded, never silently granted.
+    const resolved = s.skills.resolve(agent);
     s.runs.noteEvent(task.projectId, 'agent.run_started', `agent:${agentId}`,
       `${agent.name} started on "${task.title}" (${this.provider.name}${this.provider.isDemo ? ' — DEMO' : ''})`,
-      taskId, { runId: run.id });
+      taskId, { runId: run.id, skills: resolved.skillIds, skillWarnings: resolved.warnings });
 
-    const tools = toolDefinitionsFor(agent);
+    const tools = toolDefinitionsByName(resolved.toolNames);
     const ctx = buildRunContext(s, task, agent);
     ctx.availableTools = tools.map(t => t.name);
     const messages: ChatMessage[] = [
-      { role: 'system', content: systemPromptFor(agentId) },
+      { role: 'system', content: resolved.instructions },
       { role: 'user', content: JSON.stringify({ context: ctx }) },
     ];
     return { task, agent, run, messages, tools, relatedArtifacts: ctx.relatedArtifacts.length };

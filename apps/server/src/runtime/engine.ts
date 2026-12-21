@@ -418,6 +418,9 @@ export class AgentRunner {
       });
     }
     s.runs.linkSession(run.id, session.id);
+    // Keep the in-memory run in sync — finalize() reads executionSessionId
+    // off this object for the ACU settle note; the DB link alone isn't enough.
+    run.executionSessionId = session.id;
     step('tool_result', { tool: 'execution.delegate', sessionId: session.id });
     return this.driveSession(prepared, session.id, trace, step);
   }

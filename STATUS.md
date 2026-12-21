@@ -14,11 +14,22 @@
 **M11 — Research Intelligence ✅** · **M12 — Build & Verify ✅** ·
 **M13 — Founder Command Center ✅**
 
-**Blueprint V1 (docs/BLUEPRINT_V1.md): Phase 0 ✅ · Phase 1 ✅** ·
-Phases 2–6 pending (agent chat, team collaboration, Devin+usage, workspace, regression).
+**Blueprint V1 (docs/BLUEPRINT_V1.md): Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅** ·
+Phases 3–6 pending (team collaboration, Devin+usage, workspace, regression).
 
-Verified working: 107 tests green (21 `shared` + 82 `server` + 4 `web`),
+Verified working: 113 tests green (21 `shared` + 88 `server` + 4 `web`),
 typecheck + build clean.
+
+**Phase 2 — Agent Chat:**
+
+- `conversations` + `messages` (migration v9); per-turn provenance:
+  active skill ids, provider, usage tokens.
+- `ConversationService.say()` — reasoning-only chat (no tools);
+  `convertToTask()` idempotently creates a task assigned to the agent
+  and links both directions. Paused agents refuse; provider failures
+  land as honest system messages.
+- API under `/api/projects/:id/conversations` + `/api/conversations/:id`;
+  web `/chat/:agentId` page + 💬 button per agent card.
 
 **Phase 1 — Agent Skill Architecture:**
 

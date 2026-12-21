@@ -4,6 +4,7 @@ import type { ExecConfig, LlmConfig, SearchConfig } from './config.js';
 import { repoRoot } from './config.js';
 import { SkillRegistry } from './skills/registry.js';
 import { SkillResolver } from './skills/resolver.js';
+import { ConversationService } from './conversations/service.js';
 import { EventLog } from './domain/event-log.js';
 import { AgentRegistry } from './domain/agents.js';
 import { ProjectService } from './domain/projects.js';
@@ -40,6 +41,7 @@ export interface Services {
   execConfig: ExecConfig;
   skills: SkillRegistry;
   skillResolver: SkillResolver;
+  conversations: ConversationService;
   runner: AgentRunner;
 }
 
@@ -93,6 +95,9 @@ export function buildServices(
     { agents, projects, tasks, artifacts, evidence, executions, runs, workspace, research, skills: skillResolver },
     resolvedProvider,
   );
+  const conversations = new ConversationService(
+    db, events, agents, projects, tasks, artifacts, skillResolver, resolvedProvider,
+  );
 
   // Cycle wiring: review→approval needs task writes; decide() drives tasks;
   // collected executions link back to their task.
@@ -107,6 +112,6 @@ export function buildServices(
   return {
     db, events, agents, projects, tasks, artifacts, approvals, evidence,
     executions, workspace, runs, provider: resolvedProvider, bridge, research,
-    execConfig: execCfg, skills, skillResolver, runner,
+    execConfig: execCfg, skills, skillResolver, conversations, runner,
   };
 }

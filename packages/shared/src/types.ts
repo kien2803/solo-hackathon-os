@@ -290,3 +290,37 @@ export interface ResolvedSkillSet {
    *  honestly, never silently granted. */
   warnings: string[];
 }
+
+// ── Agent chat (Blueprint V1 Phase 2) ───────────────────────────────────────
+// Direct Founder↔agent conversations. Chat turns are reasoning-only — the
+// typed tool path stays behind task runs; converting a conversation into a
+// task is the bridge from talk to work.
+
+export type ConversationStatus = 'active' | 'archived';
+export type ConversationRole = 'founder' | 'agent' | 'system';
+
+export interface Conversation {
+  id: string;
+  projectId: string;
+  agentId: string;
+  title: string;
+  status: ConversationStatus;
+  /** Task created from this conversation, when converted. */
+  taskId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ConversationMessage {
+  id: string;
+  conversationId: string;
+  role: ConversationRole;
+  content: string;
+  /** Skill ids (`skillId@version`) active for this turn — audit provenance. */
+  skills: string[];
+  /** Provider usage when returned (null = provider didn't report / founder msg). */
+  usage: { promptTokens: number; completionTokens: number; totalTokens: number } | null;
+  /** Provider name for agent turns; null for founder/system. */
+  provider: string | null;
+  createdAt: string;
+}

@@ -292,6 +292,37 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    version: 9,
+    // Blueprint V1 Phase 2: persistent Founder↔agent conversations.
+    // Messages record which skill versions were active for a turn and the
+    // provider usage returned — provenance for the Phase 4 usage ledger.
+    sql: `
+      CREATE TABLE conversations (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id),
+        agent_id TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active',   -- 'active' | 'archived'
+        task_id TEXT REFERENCES tasks(id),       -- set on convert-to-task
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_conv_project ON conversations(project_id, updated_at);
+
+      CREATE TABLE messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        role TEXT NOT NULL,                       -- 'founder' | 'agent' | 'system'
+        content TEXT NOT NULL,
+        skills TEXT NOT NULL DEFAULT '[]',        -- skill ids active this turn
+        usage TEXT,                               -- JSON usage record (agent turns)
+        provider TEXT,                            -- provider name (agent turns)
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_msg_conv ON messages(conversation_id, created_at);
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

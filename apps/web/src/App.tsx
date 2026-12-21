@@ -9,6 +9,7 @@ import ActivityPage from './pages/ActivityPage';
 import ApprovalsPage from './pages/ApprovalsPage';
 import EvidencePage from './pages/EvidencePage';
 import CommandCenter from './pages/CommandCenter';
+import ChatPage from './pages/ChatPage';
 import NewProjectModal from './components/NewProjectModal';
 import SetupGuide from './components/SetupGuide';
 
@@ -89,6 +90,7 @@ export default function App() {
             <Route path="/command" element={<CommandCenter />} />
             <Route path="/tasks" element={<TaskBoard />} />
             <Route path="/agents" element={<AgentsPage />} />
+            <Route path="/chat/:agentId?" element={<ChatPage />} />
             <Route path="/workspace" element={<WorkspacePage />} />
             <Route path="/evidence" element={<EvidencePage />} />
             <Route path="/activity" element={<ActivityPage />} />

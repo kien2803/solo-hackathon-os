@@ -320,10 +320,26 @@ and collect execution results from one screen.
 permission-controlled independently of skills (orchestrator resolves to
 zero tools with warnings); 10 new tests green.
 
-## Phase 2 — Agent Chat (planned)
+## Phase 2 — Agent Chat ✅ done
 
-`conversations` + `messages` tables; per-agent chat with context
-builder; convert conversation → task; link messages/tasks/artifacts.
+- `conversations` + `messages` tables (migration v9); messages record
+  active skill ids, provider name and usage per agent turn.
+- `ConversationService` — create/list/get, `say()` (founder posts →
+  agent replies through the resolved skill instructions, no tools in
+  chat), `convertToTask()` (idempotent; links task ↔ conversation and
+  posts a system note), `archive()`. Paused agents and provider failures
+  behave honestly (no fabricated replies).
+- `buildChatMessages` context: resolved instructions + chat-mode note +
+  project summary + bounded history tail.
+- API: `POST/GET /api/projects/:id/conversations`,
+  `GET/POST /api/conversations/:id[/messages|/convert-to-task|/archive]`.
+- Web: `/chat/:agentId` page — conversation rail, thread with
+  provenance (provider/tokens/skills), composer, Convert-to-task;
+  💬 Chat button on every agent card.
+
+**DoD:** Founder can chat directly with every agent; conversations are
+persistent and auditable; a conversation converts into a real task
+governed by the existing run/review flow; 6 new tests green.
 
 ## Phase 3 — Team Collaboration (planned)
 

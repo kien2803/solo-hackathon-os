@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useApp } from '../store/useApp';
 import { api } from '../api/client';
 import type { ProviderInfo, ProviderCheckResult } from '@shos/shared';
@@ -16,6 +17,7 @@ const DELIVERABLE: Record<string, string> = {
 
 export default function AgentsPage() {
   const { agents, tasks, refreshProject } = useApp();
+  const navigate = useNavigate();
   const [provider, setProvider] = useState<ProviderInfo | null>(null);
   const [providerCheck, setProviderCheck] = useState<ProviderCheckResult | null>(null);
   const [testingProvider, setTestingProvider] = useState(false);
@@ -112,6 +114,7 @@ export default function AgentsPage() {
               </div>
             )}
             <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={() => navigate(`/chat/${a.id}`)}>💬 Chat</button>
               {a.status === 'paused'
                 ? <button onClick={() => setStatus(a.id, 'idle')}>Resume</button>
                 : <button onClick={() => setStatus(a.id, 'paused')} disabled={a.status === 'working'}>Pause</button>}

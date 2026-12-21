@@ -96,30 +96,39 @@ export default function UsagePage() {
       </p>
       {err && <div className="card error-banner">{err}</div>}
 
-      {sum && (
-        <div className="stats-row">
-          <div className="stat card">
-            <div className="stat-num">{sum.llmTokens.tokens.toLocaleString()}</div>
-            <div className="stat-label">LLM tokens (confirmed)</div>
+      {sum && (() => {
+        const budgeted = agentRows.filter(a => a.allocatedAcu != null);
+        const creditsLeft = budgeted.reduce((n, a) => n + (a.remainingAcu ?? 0), 0);
+        const held = agentRows.reduce((n, a) => n + a.reservedAcu, 0);
+        return (
+          <div className="stats-row">
+            <div className="stat card">
+              <div className="stat-num">{sum.devinAcus.units.toLocaleString()}</div>
+              <div className="stat-label">AI credits used</div>
+            </div>
+            <div className="stat card">
+              <div className="stat-num">{budgeted.length ? creditsLeft.toLocaleString() : '—'}</div>
+              <div className="stat-label">Credits left{budgeted.length ? '' : ' (no budgets set)'}</div>
+            </div>
+            <div className="stat card">
+              <div className="stat-num">{held.toLocaleString()}</div>
+              <div className="stat-label">Held for running work</div>
+            </div>
+            <div className="stat card">
+              <div className="stat-num">{sum.sessions.count}</div>
+              <div className="stat-label">AI worker sessions</div>
+            </div>
+            <div className="stat card">
+              <div className="stat-num">{sum.llmTokens.tokens.toLocaleString()}</div>
+              <div className="stat-label">LLM tokens (confirmed)</div>
+            </div>
+            <div className="stat card">
+              <div className="stat-num">{sum.estimated.count + sum.unavailable.count}</div>
+              <div className="stat-label">Estimated / unreported</div>
+            </div>
           </div>
-          <div className="stat card">
-            <div className="stat-num">{sum.devinAcus.units.toLocaleString()}</div>
-            <div className="stat-label">AI credits used</div>
-          </div>
-          <div className="stat card">
-            <div className="stat-num">{sum.sessions.count}</div>
-            <div className="stat-label">AI worker sessions</div>
-          </div>
-          <div className="stat card">
-            <div className="stat-num">{sum.estimated.count}</div>
-            <div className="stat-label">Estimated records</div>
-          </div>
-          <div className="stat card">
-            <div className="stat-num">{sum.unavailable.count}</div>
-            <div className="stat-label">Unreported metrics</div>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       <h2>Devin account vs your budgets</h2>
       <div className="card">
@@ -268,7 +277,7 @@ export default function UsagePage() {
             ))}
           </tbody>
         </table>
-        {records.length === 0 && <div className="empty">No usage recorded yet.</div>}
+        {records.length === 0 && <div className="empty">No usage recorded yet — run a task and its spend will show up here.</div>}
       </div>
     </div>
   );

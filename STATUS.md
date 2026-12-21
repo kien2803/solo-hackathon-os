@@ -609,3 +609,28 @@ Verified: `npm run typecheck` clean, `npm test` 164/164, `npm run build` clean.
 
 Next: P1 of the founder-UX pass (Dashboard setup checklist, agent credit
 progress bars, TaskModal "Run" as the primary path with Advanced options).
+
+## Founder-UX pass (P1 — fewer clicks, glanceable budgets)
+
+- **Dashboard setup checklist** — the Execution setup card now leads with
+  4 progress steps (Connect Devin → Register a repository → Give agents a
+  credit budget → Run your first task), each mirroring a real gate
+  (`EXEC_BACKEND_UNAVAILABLE` / `REPO_REQUIRED` / uncapped spend). Hides
+  itself when all four are done.
+- **`CreditBar` component + `.meter` CSS** — one line "8/60 AI credits
+  used · N left" with a fill that goes amber under 20% and red at zero;
+  replaces the 4-number row in AgentInspector.
+- **UsagePage headline** — stat cards now lead with AI credits used,
+  credits left (budgeted agents) and credits held for running work;
+  estimated/unreported merged into one clearly-labelled card.
+- **TaskModal simplified** — "▶ Run <Agent name>" is the single primary
+  action; the engine picker moved behind a native "Advanced — how it
+  runs" details disclosure. Session history shows friendly badges.
+- **Action-hint empty states** — UsagePage records ("run a task and its
+  spend will show up here"), StudioPage ("open a task and press Run").
+
+Verified: `npm run typecheck` clean, `npm test` 164/164, `npm run build` clean.
+
+Next: P2 — Studio session detail tabs (Summary / Code changes / Checks /
+Technical), Approvals as decision cards, a "Today" digest on Dashboard,
+persistent Demo Mode banner, CommandCenter single-prompt entry.

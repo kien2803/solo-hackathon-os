@@ -3,7 +3,7 @@ import { useApp } from '../store/useApp';
 import { api, ApiError, pollRun } from '../api/client';
 import { allowedTransitions, TASK_PRIORITIES } from '@shos/shared';
 import type { AgentTask, TaskStatus, ActivityEvent, AgentRun } from '@shos/shared';
-import { engineLabel, friendlyError, runStatusLabel, taskStatusLabel } from '../labels';
+import { engineLabel, friendlyError, runStatusLabel, sessionStatusLabel, taskStatusLabel } from '../labels';
 
 // Combined create + detail modal. Detail mode shows the transition
 // buttons the status machine allows, plus task event history.
@@ -190,19 +190,27 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
             ))}
             {canRun && (
               <>
-                <select value={engine} onChange={e => setEngine(e.target.value)}
-                  title="How the agent works — auto follows the project setting; in-app reasoning for light tasks; a cloud/local worker for real execution.">
-                  <option value="auto">auto</option>
-                  <option value="llm">{engineLabel('llm')}</option>
-                  {(execCfg?.backends ?? [])
-                    .filter(b => b.name !== 'disabled' && b.name !== 'demo')
-                    .map(b => (
-                      <option key={b.name} value={b.name}>{engineLabel(b.name)}</option>
-                    ))}
-                </select>
                 <button className="primary" disabled={running || busy} onClick={runAgent}>
-                  {running ? 'Running…' : `▶ Run ${task.assignedAgent}`}
+                  {running ? 'Working…' : `▶ Run ${agents.find(a => a.id === task.assignedAgent)?.name ?? task.assignedAgent}`}
                 </button>
+                <details style={{ fontSize: 12 }}>
+                  <summary style={{ cursor: 'pointer', color: 'var(--text-dim)' }}>
+                    Advanced — how it runs
+                  </summary>
+                  <div className="toolbar" style={{ marginTop: 6 }}>
+                    <span className="dim">engine</span>
+                    <select value={engine} onChange={e => setEngine(e.target.value)}
+                      title="Auto follows the project setting; in-app reasoning for light tasks; a cloud/local worker for real execution.">
+                      <option value="auto">Auto (project default)</option>
+                      <option value="llm">{engineLabel('llm')}</option>
+                      {(execCfg?.backends ?? [])
+                        .filter(b => b.name !== 'disabled' && b.name !== 'demo')
+                        .map(b => (
+                          <option key={b.name} value={b.name}>{engineLabel(b.name)}</option>
+                        ))}
+                    </select>
+                  </div>
+                </details>
               </>
             )}
             {canEvaluate && (
@@ -288,15 +296,15 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
 
         {!isNew && taskSessions.length > 0 && (
           <div className="field">
-            <label>Execution sessions</label>
+            <label>AI worker sessions</label>
             <div className="timeline" style={{ maxHeight: 160, overflowY: 'auto' }}>
               {taskSessions.map(s => (
                 <div className="tl-item" key={s.id}>
                   <span className={`badge ${s.status === 'completed' ? 'completed' : s.status === 'failed' || s.status === 'cancelled' ? 'failed' : 'in_progress'}`}>
-                    {s.status.replace('_', ' ')}
+                    {sessionStatusLabel(s.status)}
                   </span>
-                  {' '}<span className="mono dim">{s.backend}{s.backend === 'demo' ? ' · DEMO' : ''}</span>
-                  {s.verifyStatus && <> · verify: <b>{s.verifyStatus}</b></>}
+                  {' '}<span className="mono dim">{engineLabel(s.backend)}{s.backend === 'demo' ? ' · DEMO' : ''}</span>
+                  {s.verifyStatus && <> · checks: <b>{s.verifyStatus}</b></>}
                   {s.resultSummary && <div style={{ fontSize: 12, marginTop: 4 }}>{s.resultSummary.slice(0, 300)}</div>}
                   <div className="tl-meta">{new Date(s.createdAt).toLocaleString()}</div>
                 </div>

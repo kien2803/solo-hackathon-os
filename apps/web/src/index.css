@@ -379,3 +379,16 @@ code { font-family: var(--mono); font-size: 12px; color: var(--cyan); }
 .diff-del { color: var(--red); }
 .diff-meta { color: var(--cyan); }
 .diff-stat { color: var(--text-dim); }
+
+/* Credit meter — founder-facing budget bar (UX P1) */
+.meter { height: 8px; border-radius: 4px; background: var(--bg3);
+  border: 1px solid var(--border); overflow: hidden; margin: 4px 0 2px; }
+.meter-fill { height: 100%; background: var(--green); transition: width .2s; }
+.meter-fill.warn { background: var(--orange); }
+.meter-fill.hot { background: var(--red); }
+.setup-step { display: flex; gap: 8px; align-items: baseline;
+  font-size: 12.5px; padding: 3px 0; }
+.setup-step .tick { width: 14px; flex: none; }
+.setup-step.done .tick { color: var(--green); }
+.setup-step.todo .tick { color: var(--text-dim); }
+.setup-step .hint { color: var(--text-dim); }

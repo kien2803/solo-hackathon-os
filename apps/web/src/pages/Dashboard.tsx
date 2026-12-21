@@ -64,7 +64,7 @@ const ACTION_COPY: Record<NextActionKind, {
 export default function Dashboard() {
   const {
     projects, currentProjectId, tasks, agents, events, approvals, artifacts,
-    refreshProject, setError,
+    executions, refreshProject, setError,
   } = useApp();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -73,6 +73,7 @@ export default function Dashboard() {
   // Founder can wire real execution without touching env vars.
   const [repos, setRepos] = useState<import('@shos/shared').ProjectRepository[]>([]);
   const [execCfg, setExecCfg] = useState<Awaited<ReturnType<typeof api.execConfig>> | null>(null);
+  const [agentUsage, setAgentUsage] = useState<import('@shos/shared').AgentUsageSummary[]>([]);
   const [repoForm, setRepoForm] = useState({ name: '', kind: 'git_remote' as 'local_path' | 'git_remote', locator: '' });
   const [setupErr, setSetupErr] = useState('');
 
@@ -80,6 +81,7 @@ export default function Dashboard() {
     if (!currentProjectId) return;
     api.listRepositories(currentProjectId).then(setRepos).catch(() => {});
     api.execConfig().then(setExecCfg).catch(() => {});
+    api.agentUsage(currentProjectId).then(setAgentUsage).catch(() => {});
   };
 
   useEffect(() => {
@@ -249,6 +251,49 @@ export default function Dashboard() {
             {execCfg ? (execCfg.devinConfigured ? 'Devin connected' : 'Devin not connected') : '…'}
           </span>
         </div>
+        {(() => {
+          // Four-step founder checklist — each step mirrors a real gate in
+          // delegate(): no creds → EXEC_BACKEND_UNAVAILABLE, no repo →
+          // REPO_REQUIRED, no budget → uncapped spend (allowed, but the
+          // Founder should choose that).
+          const steps = [
+            {
+              done: !!execCfg?.devinConfigured,
+              label: 'Connect Devin',
+              hint: 'set SHOS_EXEC_DEVIN_API_KEY + ORG_ID on the server',
+            },
+            {
+              done: repos.length > 0,
+              label: 'Register a repository',
+              hint: 'GitHub "owner/repo" below — agents work on this code',
+            },
+            {
+              done: agentUsage.some(a => a.allocatedAcu != null),
+              label: 'Give agents a credit budget',
+              hint: 'Usage page → AI credits per agent',
+            },
+            {
+              done: executions.length > 0 || tasks.some(t => !['pending', 'cancelled'].includes(t.status)),
+              label: 'Run your first task',
+              hint: 'task board → open a task → Run',
+            },
+          ];
+          const doneCount = steps.filter(s => s.done).length;
+          if (doneCount === steps.length) return null;
+          return (
+            <div style={{ margin: '4px 0 10px' }}>
+              <div className="dim" style={{ fontSize: 12, marginBottom: 4 }}>
+                Setup — {doneCount}/{steps.length} done
+              </div>
+              {steps.map((s, i) => (
+                <div key={i} className={`setup-step ${s.done ? 'done' : 'todo'}`}>
+                  <span className="tick">{s.done ? '✓' : '○'}</span>
+                  <span>{s.label}{!s.done && s.hint && <span className="hint"> — {s.hint}</span>}</span>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
         <div className="toolbar">
           <label className="dim">project backend</label>
           <select value={project.execBackend || ''} onChange={async e => {

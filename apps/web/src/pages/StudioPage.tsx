@@ -85,7 +85,7 @@ export default function StudioPage() {
             </div>
           </div>
         ))}
-        {executions.length === 0 && <div className="dim">No AI work yet.</div>}
+        {executions.length === 0 && <div className="dim">No AI work yet — open a task on the board and press Run.</div>}
         <h4>Tasks</h4>
         {tasks.map(t => (
           <div key={t.id}

@@ -4,6 +4,7 @@ import { api } from '../api/client';
 import { useApp } from '../store/useApp';
 import type { Agent } from '@shos/shared';
 import { agentStatusLabel, engineLabel, friendlyError, sessionStatusLabel, taskStatusLabel } from '../labels';
+import CreditBar from './CreditBar';
 
 // Right-panel inspector (Blueprint §3.6): the selected agent's status,
 // assigned skills, effective tools (suggested ∩ capabilities), current
@@ -110,12 +111,7 @@ export default function AgentInspector({ agent }: { agent: Agent | null }) {
         <h4>AI credits</h4>
         {usage && (
           <>
-            <div className="row-line">
-              budget <b>{usage.allocatedAcu ?? '—'}</b>
-              {' · '}used <b>{usage.usedAcu}</b>
-              {usage.reservedAcu > 0 && <>{' · '}held <b>{usage.reservedAcu}</b></>}
-              {' · '}left <b>{usage.remainingAcu ?? '—'}</b>
-            </div>
+            <CreditBar used={usage.usedAcu} budget={usage.allocatedAcu} held={usage.reservedAcu} />
             <div className="dim">
               {usage.activeSessions} AI worker(s) running
               {' · '}{usage.tasks.completed} done / {usage.tasks.failed} failed / {usage.tasks.running} in progress

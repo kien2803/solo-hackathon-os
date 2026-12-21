@@ -4,6 +4,7 @@ import { findReadyTask } from '@shos/shared';
 import { DomainError } from '../domain/errors.js';
 import type { Services } from '../services.js';
 import { buildDecomposeMessages, parsePlanProposal } from '../runtime/plan.js';
+import { meteredGenerate } from '../usage/metered.js';
 import { buildProgressReport } from '../domain/progress.js';
 import { buildReadiness } from '../domain/readiness.js';
 
@@ -204,9 +205,14 @@ export function registerWorkflowRoutes(app: FastifyInstance, s: Services): void 
     if (!goal) throw new DomainError('BAD_INPUT', 'a goal is required to decompose');
 
     const agents = s.agents.list();
-    const resp = await s.provider.generate({
-      messages: buildDecomposeMessages(project, goal, agents),
-    });
+    // Phase 8: decompose is a real provider call — it goes through the
+    // metered path (budget check + reservation + ledger reconcile) like
+    // every other LLM call, attributed to the Orchestrator.
+    const resp = await meteredGenerate(
+      { provider: s.provider, usage: s.usage, budget: s.budget },
+      { projectId, agentId: 'agent:orchestrator' },
+      { messages: buildDecomposeMessages(project, goal, agents) },
+    );
     const proposal = parsePlanProposal(resp.content, agents, goal);
     const approval = s.approvals.requestPlanProposal(
       projectId, goal, proposal.tasks, 'agent:orchestrator', s.provider.isDemo,

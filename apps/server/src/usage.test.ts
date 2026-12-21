@@ -7,6 +7,12 @@ import type { FastifyInstance } from 'fastify';
 import type { ExecutionSession, UsageRecord, BudgetPolicy } from '@shos/shared';
 import type { ExecutionBridge } from './runtime/exec/bridge.js';
 import type { LLMProvider, LLMResponse } from './runtime/providers/types.js';
+import { openDatabase } from './db/database.js';
+import { UsageLedger } from './usage/ledger.js';
+import { BudgetGuard } from './usage/budget-guard.js';
+import { meteredGenerate } from './usage/metered.js';
+import { DomainError } from './domain/errors.js';
+import type { ExecConfig } from './config.js';
 
 // Phase 4 — usage ledger, budget guard, Devin session governance.
 // The "Devin" bridge here is a fake that satisfies the ExecutionBridge
@@ -25,12 +31,35 @@ class FakeDevinBridge implements ExecutionBridge {
       worktree: null, worktreeId: null,
     };
   }
-  async status() { return 'done' as const; }
+  async status(): Promise<'done' | 'running' | 'failed' | 'unknown'> { return 'done'; }
   async collect() {
     return { output: '[devin] opened a PR', diffSummary: 'Pull requests:\nhttps://x/pr/1' };
   }
   async stop() { return 'stopped' as const; }
   async usage() { return { acus: this.acus }; }
+}
+
+// A devin bridge that stays 'running' until told otherwise — used to
+// prove ACU reservations hold while a session is in flight.
+class FlyingDevinBridge extends FakeDevinBridge {
+  done = false;
+  override async status() { return this.done ? 'done' : 'running'; }
+}
+
+// A provider whose generate() is externally gated — lets a second call
+// arrive while the first is still in flight (reservation held).
+class GatedProvider implements LLMProvider {
+  name = 'gated';
+  isDemo = false;
+  model = 'gated-1';
+  release!: () => void;
+  async generate(): Promise<LLMResponse> {
+    await new Promise<void>((resolve) => { this.release = resolve; });
+    return {
+      content: 'ok', toolCalls: [],
+      usage: { promptTokens: 10, completionTokens: 10, totalTokens: 20 },
+    };
+  }
 }
 
 // A non-demo provider that returns real usage numbers — its records land
@@ -188,15 +217,16 @@ describe('budget policies', () => {
     providerOverride = new MeteredProvider();
     await rebuild(); // same dir — policies persist across rebuild
     const p = await createProject();
-    await call('POST', '/api/usage/policies', {
-      scope: 'agent', scopeId: 'research', metric: 'total_tokens', maxValue: 15,
-    });
     const conv = (await call('POST', `/api/projects/${p.id}/conversations`,
       { agentId: 'research' })).body as { id: string };
-    // First turn spends 20 actual tokens (> 15 cap but check is pre-spend).
+    // First turn spends 20 actual tokens (no policy yet — allowed).
     expect((await call('POST', `/api/conversations/${conv.id}/messages`,
       { content: 'go' })).status).toBe(201);
-    // Second turn is refused — 20 already on the ledger vs a 15 cap.
+    // Cap just above current usage: the next turn's in-flight estimate
+    // (20 used + estimate) projects over the cap → refused.
+    await call('POST', '/api/usage/policies', {
+      scope: 'agent', scopeId: 'research', metric: 'total_tokens', maxValue: 21,
+    });
     const res = await call('POST', `/api/conversations/${conv.id}/messages`,
       { content: 'again' });
     expect(res.status).toBe(429);
@@ -211,5 +241,138 @@ describe('budget policies', () => {
     const id = created.body.id as string;
     expect((await call('DELETE', `/api/usage/policies/${id}`)).status).toBe(204);
     expect((await call('DELETE', `/api/usage/policies/${id}`)).status).toBe(404);
+  });
+});
+
+// ── Phase 8: reservations, reconciliation, full path coverage ──────────
+
+describe('metered call — reservations', () => {
+  it('holds headroom while in flight; concurrent call under a tight cap is refused', async () => {
+    const db = openDatabase(mkdtempSync(join(tmpdir(), 'shos-p8-')));
+    const ledger = new UsageLedger(db);
+    const budget = new BudgetGuard(ledger, db);
+    const provider = new GatedProvider();
+    const scope = { projectId: 'p1' };
+    // No policy yet → the first call's check passes, then it parks
+    // inside the gated provider holding its reservation.
+    const first = meteredGenerate(
+      { provider, usage: ledger, budget }, scope,
+      { messages: [{ role: 'user', content: 'x' }] },
+    );
+    // The first call is now in flight holding a reservation.
+    const held = ledger.reservedSum({ projectId: 'p1', kind: 'llm_tokens' });
+    expect(held.tokens).toBeGreaterThan(0);
+    // A second call must see the held headroom. Cap = held + 1 → refused.
+    ledger.setPolicy({ scope: 'project', scopeId: 'p1', metric: 'total_tokens', maxValue: held.tokens + 1 });
+    await expect(meteredGenerate(
+      { provider, usage: ledger, budget }, scope,
+      { messages: [{ role: 'user', content: 'x' }] },
+    )).rejects.toMatchObject({ code: 'BUDGET_EXCEEDED' });
+    provider.release();
+    await first;
+    // Settled: reservation gone, actual row present.
+    expect(ledger.reservedSum({ projectId: 'p1', kind: 'llm_tokens' }).tokens).toBe(0);
+    expect(ledger.sum({ projectId: 'p1', kind: 'llm_tokens' }).tokens).toBe(20);
+    db.close();
+  });
+
+  it('releases the reservation when the provider call fails — no phantom usage', async () => {
+    const db = openDatabase(mkdtempSync(join(tmpdir(), 'shos-p8-')));
+    const ledger = new UsageLedger(db);
+    const failing: LLMProvider = {
+      name: 'boom', isDemo: false, model: null,
+      async generate() { throw new Error('upstream 500'); },
+    };
+    await expect(meteredGenerate(
+      { provider: failing, usage: ledger }, { projectId: 'p1' },
+      { messages: [{ role: 'user', content: 'x' }] },
+    )).rejects.toThrow('upstream 500');
+    expect(ledger.reservedSum({ projectId: 'p1' }).tokens).toBe(0);
+    expect(ledger.sum({ projectId: 'p1' }).count).toBe(0);
+    db.close();
+  });
+
+  it('throws BUDGET_EXCEEDED (a DomainError), not a wrapped provider error', async () => {
+    const db = openDatabase(mkdtempSync(join(tmpdir(), 'shos-p8-')));
+    const ledger = new UsageLedger(db);
+    const budget = new BudgetGuard(ledger, db);
+    ledger.setPolicy({ scope: 'project', scopeId: 'p1', metric: 'total_tokens', maxValue: 0 });
+    await expect(meteredGenerate(
+      { provider: new MeteredProvider(), usage: ledger, budget }, { projectId: 'p1' },
+      { messages: [{ role: 'user', content: 'x' }] },
+    )).rejects.toBeInstanceOf(DomainError);
+    db.close();
+  });
+});
+
+describe('Phase 8 — path coverage', () => {
+  it('decompose records an llm_tokens row attributed to the orchestrator', async () => {
+    const p = await createProject();
+    const res = await call('POST', `/api/projects/${p.id}/decompose`,
+      { goal: 'test goal' });
+    expect(res.status).toBe(201);
+    const u = await usageOf(p.id);
+    const llm = u.records.filter(r => r.kind === 'llm_tokens');
+    expect(llm.length).toBe(1);
+    expect(llm[0].agentId).toBe('agent:orchestrator');
+  });
+});
+
+describe('Phase 8 — Devin ACU reconciliation', () => {
+  const EXEC_DEVIN: ExecConfig = {
+    backend: 'devin', orcaBin: 'orca', orcaAgent: 'codex', orcaRepo: '.',
+    dispatchTimeoutMs: 5000, pollTimeoutMs: 5000,
+    verifyCommands: [], verifyTimeoutMs: 5000,
+    devinApiKey: 'k', devinOrgId: 'o',
+    devinBaseUrl: 'https://example.invalid', devinMaxAcu: 4,
+  };
+
+  it('holds the ACU cap while a session runs — a second delegation is refused', async () => {
+    const bridge = new FlyingDevinBridge();
+    bridge.acus = 2;
+    await app.close();
+    app = buildApp(dir, { baseUrl: null, apiKey: null, model: null },
+      undefined, { exec: EXEC_DEVIN, bridge });
+    await app.ready();
+    const p = await createProject();
+    await call('POST', '/api/usage/policies', {
+      scope: 'project', scopeId: p.id, metric: 'acus', maxValue: 7,
+    });
+    const t1 = await createTask(p.id);
+    const t2 = await createTask(p.id);
+    const first = (await call('POST', `/api/tasks/${t1.id}/delegate`,
+      { confirmed: true })).body as ExecutionSession;
+    expect(first.id).toBeTruthy();
+    // Session 1 is in flight holding 4 ACU; second asks 4 more → 4+4 > 7.
+    const second = await call('POST', `/api/tasks/${t2.id}/delegate`, { confirmed: true });
+    expect(second.status).toBe(429);
+    expect(second.body.code).toBe('BUDGET_EXCEEDED');
+    // Settle session 1 — actual ACU 2 reconciles; headroom returns.
+    bridge.done = true;
+    const sid = first.id;
+    await call('GET', `/api/executions/${sid}`); // refresh → awaiting_collection
+    expect((await call('POST', `/api/executions/${sid}/collect`)).status).toBe(200);
+    expect((await call('POST', `/api/tasks/${t2.id}/delegate`, { confirmed: true }))
+      .status).toBe(201); // 2 used + 4 requested ≤ 7
+  });
+
+  it('records ACU when a session fails — failed spend still counts', async () => {
+    const bridge = new FakeDevinBridge();
+    bridge.acus = 3;
+    bridge.status = async () => 'failed' as const;
+    await app.close();
+    app = buildApp(dir, { baseUrl: null, apiKey: null, model: null },
+      undefined, { exec: EXEC_DEVIN, bridge });
+    await app.ready();
+    const p = await createProject();
+    const t = await createTask(p.id);
+    const s = (await call('POST', `/api/tasks/${t.id}/delegate`, { confirmed: true }))
+      .body as ExecutionSession;
+    const after = (await call('GET', `/api/executions/${s.id}`)).body as ExecutionSession;
+    expect(after.status).toBe('failed');
+    const u = await usageOf(p.id);
+    const acu = u.records.find(r => r.kind === 'devin_acu');
+    expect(acu?.units).toBe(3);
+    expect(acu?.metricSource).toBe('actual');
   });
 });

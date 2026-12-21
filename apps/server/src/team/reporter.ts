@@ -9,6 +9,8 @@ import type { HandoffService } from './handoffs.js';
 import type { TeamBoard } from './board.js';
 import type { LLMProvider } from '../runtime/providers/types.js';
 import type { UsageLedger } from '../usage/ledger.js';
+import type { BudgetGuard } from '../usage/budget-guard.js';
+import { meteredGenerate } from '../usage/metered.js';
 import { DomainError } from '../domain/errors.js';
 
 // TeamReporter — read-only system service (Blueprint 3.3). It is NOT an
@@ -81,24 +83,20 @@ export class TeamReporter {
       events: EventLog; agents: AgentRegistry; tasks: TaskService;
       artifacts: ArtifactManager; approvals: ApprovalManager;
       executions: ExecutionService; handoffs: HandoffService;
-      usage?: UsageLedger;
+      usage?: UsageLedger; budget?: BudgetGuard;
     },
     private provider: LLMProvider,
   ) {}
 
-  /** Ledger bookkeeping shared by report() and answer(). */
-  private record(resp: { usage?: { promptTokens: number; completionTokens: number } },
-    projectId: string): void {
-    this.deps.usage?.record({
-      projectId, agentId: 'system:reporter',
-      provider: this.provider.name, model: this.provider.model,
-      kind: 'llm_tokens',
-      inputTokens: resp.usage?.promptTokens ?? null,
-      outputTokens: resp.usage?.completionTokens ?? null,
-      metricSource: resp.usage
-        ? (this.provider.isDemo ? 'estimated' : 'actual')
-        : 'unavailable',
-    });
+  /** Phase 8: reporter calls go through the same metered path as every
+   *  other LLM call — budget-gated, reserved, reconciled to actuals. */
+  private generate(messages: { role: 'system' | 'user'; content: string }[],
+    projectId: string) {
+    return meteredGenerate(
+      { provider: this.provider, usage: this.deps.usage, budget: this.deps.budget },
+      { projectId, agentId: 'system:reporter' },
+      { messages, tools: [] },
+    );
   }
 
   /** On-demand aggregated report in the five-section format. */
@@ -107,14 +105,10 @@ export class TeamReporter {
     const langNote = language === 'vi'
       ? 'Write the report in plain Vietnamese (technical details may keep English terms).'
       : 'Write the report in plain English.';
-    const resp = await this.provider.generate({
-      messages: [
-        { role: 'system', content: `${REPORT_FORMAT}\n- ${langNote}` },
-        { role: 'user', content: `Current team state:\n\n${facts}` },
-      ],
-      tools: [],
-    });
-    this.record(resp, projectId);
+    const resp = await this.generate([
+      { role: 'system', content: `${REPORT_FORMAT}\n- ${langNote}` },
+      { role: 'user', content: `Current team state:\n\n${facts}` },
+    ], projectId);
     const label = this.provider.isDemo ? '[DEMO] ' : '';
     return this.board.post(projectId, 'reporter', 'system:reporter',
       `${label}${resp.content}`, { eventType: 'report' });
@@ -127,17 +121,13 @@ export class TeamReporter {
     const langNote = language === 'vi'
       ? 'Answer in plain Vietnamese.'
       : 'Answer in plain English.';
-    const resp = await this.provider.generate({
-      messages: [
-        { role: 'system', content:
-          `You are the Team Reporter for a founder-led AI workforce — read-only.\n` +
-          `Answer the Founder's question using only the supplied facts. ` +
-          `Be brief and plain; say what you don't know. ${langNote}` },
-        { role: 'user', content: `Facts:\n${facts}\n\nQuestion: ${question.trim()}` },
-      ],
-      tools: [],
-    });
-    this.record(resp, projectId);
+    const resp = await this.generate([
+      { role: 'system', content:
+        `You are the Team Reporter for a founder-led AI workforce — read-only.\n` +
+        `Answer the Founder's question using only the supplied facts. ` +
+        `Be brief and plain; say what you don't know. ${langNote}` },
+      { role: 'user', content: `Facts:\n${facts}\n\nQuestion: ${question.trim()}` },
+    ], projectId);
     const label = this.provider.isDemo ? '[DEMO] ' : '';
     return this.board.post(projectId, 'reporter', 'system:reporter',
       `${label}${resp.content}`, { eventType: 'answer' });

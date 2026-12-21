@@ -131,7 +131,7 @@ export function buildServices(
   const board = new TeamBoard(db);
   const handoffs = new HandoffService(db, events, agents, tasks, board);
   const reporter = new TeamReporter(board,
-    { events, agents, tasks, artifacts, approvals, executions, handoffs, usage },
+    { events, agents, tasks, artifacts, approvals, executions, handoffs, usage, budget },
     resolvedProvider);
   const runner = new AgentRunner(
     { agents, projects, tasks, artifacts, evidence, executions, runs, workspace, research, skills: skillResolver, handoffs, usage, budget },

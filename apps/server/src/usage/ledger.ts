@@ -156,6 +156,109 @@ export class UsageLedger {
     };
   }
 
+  /**
+   * Phase 8 — hold budget headroom for an in-flight call so two
+   * concurrent calls can't both pass the guard and overshoot. Released
+   * by reconcile()/release(); expires_at bounds a crash leak.
+   */
+  reserve(input: {
+    projectId?: string | null;
+    agentId?: string | null;
+    taskId?: string | null;
+    executionSessionId?: string | null;
+    kind: UsageKind;
+    tokens?: number;
+    units?: number;
+    ttlMs?: number;
+  }): string {
+    const id = randomUUID();
+    const nowMs = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO usage_reservations
+          (id, project_id, agent_id, task_id, execution_session_id, kind,
+           reserved_tokens, reserved_units, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        input.projectId ?? null,
+        input.agentId ?? null,
+        input.taskId ?? null,
+        input.executionSessionId ?? null,
+        input.kind,
+        input.tokens ?? 0,
+        input.units ?? 0,
+        new Date(nowMs).toISOString(),
+        new Date(nowMs + (input.ttlMs ?? 10 * 60_000)).toISOString(),
+      );
+    return id;
+  }
+
+  /** Drop a held reservation — call failed or was abandoned. */
+  release(id: string): void {
+    this.db.prepare('DELETE FROM usage_reservations WHERE id = ?').run(id);
+  }
+
+  /** Drop every reservation held by an execution session. */
+  releaseForSession(sessionId: string): void {
+    this.db
+      .prepare('DELETE FROM usage_reservations WHERE execution_session_id = ?')
+      .run(sessionId);
+  }
+
+  /**
+   * Settle a reservation: drop the hold and append the real usage row in
+   * one transaction — the headroom is never double-counted or lost.
+   */
+  reconcile(id: string, usage: RecordUsageInput): UsageRecord {
+    this.db.exec('BEGIN');
+    try {
+      this.db.prepare('DELETE FROM usage_reservations WHERE id = ?').run(id);
+      const rec = this.record(usage);
+      this.db.exec('COMMIT');
+      return rec;
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  /** Total currently-held reservations for a scope (unexpired only). */
+  reservedSum(filters: {
+    projectId?: string;
+    agentId?: string;
+    taskId?: string;
+    kind?: UsageKind;
+  }): { tokens: number; units: number } {
+    const where: string[] = ['expires_at > ?'];
+    const params: unknown[] = [new Date().toISOString()];
+    if (filters.projectId) {
+      where.push('project_id = ?');
+      params.push(filters.projectId);
+    }
+    if (filters.agentId) {
+      where.push('agent_id = ?');
+      params.push(filters.agentId);
+    }
+    if (filters.taskId) {
+      where.push('task_id = ?');
+      params.push(filters.taskId);
+    }
+    if (filters.kind) {
+      where.push('kind = ?');
+      params.push(filters.kind);
+    }
+    const row = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(reserved_tokens),0) AS tokens,
+                COALESCE(SUM(reserved_units),0) AS units
+         FROM usage_reservations WHERE ${where.join(' AND ')}`,
+      )
+      .get(...(params as never[])) as Record<string, unknown>;
+    return { tokens: Number(row.tokens ?? 0), units: Number(row.units ?? 0) };
+  }
+
   listPolicies(): BudgetPolicy[] {
     return this.db
       .prepare('SELECT * FROM budget_policies ORDER BY created_at')

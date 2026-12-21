@@ -15,6 +15,7 @@ import type { SkillResolver } from '../skills/resolver.js';
 import type { HandoffService } from '../team/handoffs.js';
 import type { UsageLedger } from '../usage/ledger.js';
 import type { BudgetGuard } from '../usage/budget-guard.js';
+import { meteredGenerate } from '../usage/metered.js';
 import { executeTool, toolDefinitionsByName } from './tools.js';
 import type { ToolResult } from './tools.js';
 import { buildRunContext } from './context.js';
@@ -196,27 +197,16 @@ export class AgentRunner {
           iteration: iterations, messageCount: messages.length,
           relatedArtifacts: prepared.relatedArtifacts,
         });
-        s.budget?.checkLlmSpend({
+        // Phase 8: one metered path for every LLM call — budget check,
+        // in-flight reservation, reconcile to actual usage on return.
+        const resp = await this.generate(messages, tools, {
           projectId: task.projectId, agentId: agent.id, taskId: task.id,
         });
-        const resp = await this.generate(messages, tools);
         step('llm_response', {
           iteration: iterations,
           toolCalls: resp.toolCalls.map(t => t.name),
           usage: resp.usage ?? null,
           contentPreview: resp.content.slice(0, 200),
-        });
-        // Ledger: per-call token usage. Demo-provider numbers are labelled
-        // 'estimated' — a simulator's figures are stand-ins, not actuals.
-        s.usage?.record({
-          projectId: task.projectId, agentId: agent.id, taskId: task.id,
-          provider: this.provider.name, model: this.provider.model,
-          kind: 'llm_tokens',
-          inputTokens: resp.usage?.promptTokens ?? null,
-          outputTokens: resp.usage?.completionTokens ?? null,
-          metricSource: resp.usage
-            ? (this.provider.isDemo ? 'estimated' : 'actual')
-            : 'unavailable',
         });
         messages.push({ role: 'assistant', content: resp.content, toolCalls: resp.toolCalls });
 
@@ -301,10 +291,16 @@ export class AgentRunner {
   private async generate(
     messages: ChatMessage[],
     tools: ToolDefinition[],
+    scope: { projectId: string; agentId: string; taskId: string },
   ): Promise<LLMResponse> {
     try {
-      return await this.provider.generate({ messages, tools });
+      return await meteredGenerate(
+        { provider: this.provider, usage: this.services.usage, budget: this.services.budget },
+        scope,
+        { messages, tools },
+      );
     } catch (e) {
+      if (e instanceof DomainError) throw e;
       console.error('[agent-runner] provider request failed:', e);
       throw new Error('LLM provider request failed — see server log for details');
     }

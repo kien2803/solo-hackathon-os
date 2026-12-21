@@ -12,6 +12,7 @@ import type { SkillResolver } from '../skills/resolver.js';
 import type { LLMProvider } from '../runtime/providers/types.js';
 import type { UsageLedger } from '../usage/ledger.js';
 import type { BudgetGuard } from '../usage/budget-guard.js';
+import { meteredGenerate } from '../usage/metered.js';
 import { buildChatMessages } from './context.js';
 
 // ConversationService — persistent Founder↔agent chat (Blueprint Phase 2).
@@ -135,18 +136,12 @@ export class ConversationService {
 
     let reply: ConversationMessage;
     try {
-      this.budget?.checkLlmSpend({ projectId: conv.projectId, agentId: agent.id });
-      const resp = await this.provider.generate({ messages, tools: [] });
-      this.usage?.record({
-        projectId: conv.projectId, agentId: agent.id, conversationId,
-        provider: this.provider.name, model: this.provider.model,
-        kind: 'llm_tokens',
-        inputTokens: resp.usage?.promptTokens ?? null,
-        outputTokens: resp.usage?.completionTokens ?? null,
-        metricSource: resp.usage
-          ? (this.provider.isDemo ? 'estimated' : 'actual')
-          : 'unavailable',
-      });
+      // Phase 8: single metered path — budget check, reservation, reconcile.
+      const resp = await meteredGenerate(
+        { provider: this.provider, usage: this.usage, budget: this.budget },
+        { projectId: conv.projectId, agentId: agent.id, conversationId },
+        { messages, tools: [] },
+      );
       reply = this.append(conversationId, 'agent', resp.content, {
         skills: resolved.skillIds,
         usage: resp.usage ?? null,

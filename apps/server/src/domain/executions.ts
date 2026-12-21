@@ -195,9 +195,20 @@ export class ExecutionService {
         provider: bridge.name, kind: 'session_count',
         units: 1, metricSource: 'actual',
       });
+      // Phase 8: hold the requested ACU cap as a reservation so concurrent
+      // Devin delegations can't overshoot a project ACU budget; settled
+      // (reconciled to the provider-reported figure) when the session ends.
+      if (bridge.name === 'devin' && this.cfg.devinMaxAcu) {
+        this.usage?.reserve({
+          projectId: input.projectId, taskId: input.taskId ?? null,
+          executionSessionId: id, kind: 'devin_acu',
+          units: this.cfg.devinMaxAcu, ttlMs: 6 * 60 * 60_000,
+        });
+      }
     } catch (e) {
       // Dispatch failure is a real outcome, not a hidden one — mark the
       // session failed and surface the error to the caller.
+      this.usage?.releaseForSession(id);
       this.patch(id, { status: 'failed', resultSummary: (e as Error).message });
       this.events.append(input.projectId, 'execution.dispatch_failed', actor,
         `Execution session ${id} failed to dispatch: ${(e as Error).message}`,
@@ -227,6 +238,9 @@ export class ExecutionService {
         this.events.append(s.projectId, 'execution.failed', 'system',
           `Execution session ${id} reported failure`,
           { taskId: s.taskId, data: { sessionId: id } });
+        // A failed Devin session still consumed ACUs — settle the ledger
+        // now, or the spend would never be recorded.
+        await this.recordProviderUsage(s);
       }
     }
     return this.get(id);
@@ -361,6 +375,7 @@ export class ExecutionService {
    * we record 'unavailable' rather than fabricating a figure.
    */
   private async recordProviderUsage(s: ExecutionSession): Promise<void> {
+    this.usage?.releaseForSession(s.id);
     if (!this.usage || s.backend !== 'devin') return;
     const { acus } = await (this.bridgeFor(s) as DevinBridge).usage(s);
     this.usage.record({

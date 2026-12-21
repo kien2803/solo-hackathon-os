@@ -17,7 +17,29 @@
 **Blueprint V1 (docs/BLUEPRINT_V1.md): ALL PHASES DONE** —
 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ · 4 ✅ · 5 ✅ · 6 ✅
 
-**Production Readiness Roadmap: Phase 7 ✅** · Phase 8 · Phase 9 · Phase 10
+**Production Readiness Roadmap: Phase 7 ✅** · **Phase 8 ✅** · Phase 9 · Phase 10
+
+**Phase 8 — Usage & Budget Reliability:**
+
+- `usage/metered.ts` — ONE metered path for every LLM call:
+  budget check → in-flight reservation → provider → reconcile
+  (reservation dropped + actual row appended atomically). Provider
+  errors release the reservation; no phantom usage.
+- `usage_reservations` table (v14) — held headroom counted by the
+  guard so concurrent calls can't overshoot; `expires_at` bounds a
+  crash leak. `ledger.reconcile()` is a transaction.
+- **Every LLM path now metered**: engine run loop, agent chat,
+  Team Reporter, orchestrator decompose — all were recording after
+  the fact (or not at all); all four now reserve+reconcile. The
+  provider-connection diagnostic is ledgered (not gated — a budget
+  wall must never mask a diagnostic).
+- **Devin ACU reconciliation**: the requested cap is reserved at
+  dispatch (concurrent delegations can't overshoot); settled to the
+  provider-reported `acus_consumed` on collect/cancel — AND on
+  session failure (previously leaked spend unrecorded).
+- 6 new tests: in-flight concurrency refusal, reservation release on
+  error, DomainError surface, decompose coverage, ACU in-flight hold
+  + reconcile, failed-session ACU. 151 tests green total.
 
 **Phase 7 — Security & Execution Isolation:**
 

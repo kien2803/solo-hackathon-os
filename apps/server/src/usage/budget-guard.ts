@@ -50,10 +50,14 @@ export class BudgetGuard {
             : { projectId: p.scopeId || input.projectId }; // '' = the current project
       const used = this.ledger.sum({ ...scopeFilter, kind: 'llm_tokens' });
       if (p.metric === 'total_tokens') {
-        const projected = used.tokens + (input.upcomingTokens ?? 0);
+        // Phase 8: in-flight calls hold reservations — count them so two
+        // concurrent calls can't both pass and overshoot the budget.
+        const held = this.ledger.reservedSum({ ...scopeFilter, kind: 'llm_tokens' });
+        const projected = used.tokens + held.tokens + (input.upcomingTokens ?? 0);
         if (projected > p.maxValue) {
           throw new DomainError('BUDGET_EXCEEDED',
-            `${p.scope} '${p.scopeId}' token budget ${used.tokens}/${p.maxValue}`, 429);
+            `${p.scope} '${p.scopeId}' token budget ` +
+            `${used.tokens} used + ${held.tokens} in-flight/${p.maxValue}`, 429);
         }
       } else if (p.metric === 'cost' && p.maxValue >= 0) {
         if (used.cost > p.maxValue) {
@@ -96,10 +100,16 @@ export class BudgetGuard {
         projectId: input.projectId,
         kind: 'devin_acu',
       });
-      const projected = used.units + (input.acuLimit ?? 0);
+      // Phase 8: dispatched-but-unsettled sessions hold their acuLimit as
+      // a reservation — concurrent delegations can't overshoot the cap.
+      const held = this.ledger.reservedSum({
+        projectId: input.projectId, kind: 'devin_acu',
+      });
+      const projected = used.units + held.units + (input.acuLimit ?? 0);
       if (projected > p.maxValue) {
         throw new DomainError('BUDGET_EXCEEDED',
-          `project ACU budget ${used.units}+${input.acuLimit ?? 0}/${p.maxValue}`, 429);
+          `project ACU budget ${used.units} used + ${held.units} in-flight` +
+          ` + ${input.acuLimit ?? 0} requested/${p.maxValue}`, 429);
       }
     }
   }

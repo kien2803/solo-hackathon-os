@@ -440,6 +440,29 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       ALTER TABLE projects ADD COLUMN exec_backend TEXT NOT NULL DEFAULT '';
     `,
   },
+  {
+    version: 14,
+    // Phase 8 — budget reservations. A reservation holds budget headroom
+    // for an in-flight provider call so concurrent calls cannot both pass
+    // the guard and overshoot. Reservations are released/reconciled when
+    // the call settles; expires_at is the crash-leak guard.
+    sql: `
+      CREATE TABLE usage_reservations (
+        id TEXT PRIMARY KEY,
+        project_id TEXT,
+        agent_id TEXT,
+        task_id TEXT,
+        execution_session_id TEXT,
+        kind TEXT NOT NULL,             -- 'llm_tokens' | 'devin_acu'
+        reserved_tokens INTEGER NOT NULL DEFAULT 0,
+        reserved_units REAL NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_resv_project ON usage_reservations(project_id, kind);
+      CREATE INDEX idx_resv_session ON usage_reservations(execution_session_id);
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

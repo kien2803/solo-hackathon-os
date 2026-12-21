@@ -40,6 +40,15 @@ export function registerProviderRoutes(app: FastifyInstance, s: Services): void 
         messages: [{ role: 'user', content: 'Reply with exactly: SHOS_PROVIDER_OK' }],
         temperature: 0,
       });
+      // Diagnostic calls are real consumption — ledger them (not gated by
+      // budget: a budget wall must never mask a connectivity diagnostic).
+      s.usage.record({
+        provider: s.provider.name, model: s.provider.model,
+        kind: 'llm_tokens',
+        inputTokens: result.usage?.promptTokens ?? null,
+        outputTokens: result.usage?.completionTokens ?? null,
+        metricSource: result.usage ? 'actual' : 'unavailable',
+      });
       const latencyMs = Date.now() - startedAt;
       const ok = result.content.trim().length > 0;
       return {

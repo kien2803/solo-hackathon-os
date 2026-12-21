@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useApp } from '../store/useApp';
 import { api } from '../api/client';
 import type { ProviderInfo, ProviderCheckResult } from '@shos/shared';
+import { agentStatusLabel } from '../labels';
 
 // Primary deliverable each Dreamer role is accountable for.
 const DELIVERABLE: Record<string, string> = {
@@ -92,7 +93,7 @@ export default function AgentsPage() {
               <h3 style={{ margin: 0, textTransform: 'none', letterSpacing: 0, fontSize: 15, color: 'var(--text)' }}>
                 {a.name}
               </h3>
-              <span className={`badge ${a.status}`}>{a.status}</span>
+              <span className={`badge ${a.status}`}>{agentStatusLabel(a.status)}</span>
               <span className="grow" />
               {provider && (provider.demo
                 ? <span className="badge demo">DEMO MODE</span>

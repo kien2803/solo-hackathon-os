@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useApp } from '../store/useApp';
 import type { Agent } from '@shos/shared';
+import { agentStatusLabel, engineLabel, friendlyError, sessionStatusLabel, taskStatusLabel } from '../labels';
 
 // Right-panel inspector (Blueprint §3.6): the selected agent's status,
 // assigned skills, effective tools (suggested ∩ capabilities), current
@@ -38,7 +39,7 @@ export default function AgentInspector({ agent }: { agent: Agent | null }) {
       await api.setBudgetPolicy({ scope: 'agent', scopeId: agent.id, metric: 'acus', maxValue: v });
       setUsageErr(''); setBudgetInput('');
       await loadUsage(agent.id);
-    } catch (e) { setUsageErr((e as Error).message); }
+    } catch (e) { setUsageErr(friendlyError(e)); }
   };
 
   if (!agent) {
@@ -56,7 +57,7 @@ export default function AgentInspector({ agent }: { agent: Agent | null }) {
       <h3>{agent.name}</h3>
       <div className="inspector-section">
         <div className="dim">{agent.role}</div>
-        <span className={`badge ${agent.status}`}>{agent.status}</span>
+        <span className={`badge ${agent.status}`}>{agentStatusLabel(agent.status)}</span>
         {' '}
         {/* Founder pause/resume — a paused agent refuses new runs and
             replies; audited as an agent status change. */}
@@ -92,37 +93,37 @@ export default function AgentInspector({ agent }: { agent: Agent | null }) {
         <h4>Current work</h4>
         {agentTasks.map(t => (
           <div className="row-line" key={t.id}>
-            <span className={`badge ${t.status}`}>{t.status}</span> {t.title}
+            <span className={`badge ${t.status}`}>{taskStatusLabel(t.status)}</span> {t.title}
           </div>
         ))}
         {activeSession && (
           <div className="row-line">
-            <span className={`badge ${activeSession.status}`}>{activeSession.status}</span>
-            {' '}session <span className="mono">{activeSession.id.slice(0, 14)}…</span>
-            {' '}({activeSession.backend})
+            <span className={`badge ${activeSession.status}`}>{sessionStatusLabel(activeSession.status)}</span>
+            {' '}<span className="mono">{activeSession.id.slice(0, 14)}…</span>
+            {' '}({engineLabel(activeSession.backend)})
           </div>
         )}
         {agentTasks.length === 0 && !activeSession && <div className="dim">idle</div>}
       </div>
 
       <div className="inspector-section">
-        <h4>Devin ACU budget</h4>
+        <h4>AI credits</h4>
         {usage && (
           <>
             <div className="row-line">
-              allocated <b>{usage.allocatedAcu ?? '—'}</b>
+              budget <b>{usage.allocatedAcu ?? '—'}</b>
               {' · '}used <b>{usage.usedAcu}</b>
-              {usage.reservedAcu > 0 && <>{' · '}reserved <b>{usage.reservedAcu}</b></>}
+              {usage.reservedAcu > 0 && <>{' · '}held <b>{usage.reservedAcu}</b></>}
               {' · '}left <b>{usage.remainingAcu ?? '—'}</b>
             </div>
             <div className="dim">
-              {usage.activeSessions} session(s) active
-              {' · '}{usage.tasks.completed} done / {usage.tasks.failed} failed / {usage.tasks.running} running
+              {usage.activeSessions} AI worker(s) running
+              {' · '}{usage.tasks.completed} done / {usage.tasks.failed} failed / {usage.tasks.running} in progress
             </div>
           </>
         )}
         <div className="toolbar" style={{ marginTop: 6 }}>
-          <input placeholder="ACU budget" value={budgetInput}
+          <input placeholder="Credits budget" value={budgetInput}
             onChange={e => setBudgetInput(e.target.value)}
             style={{ width: 110 }} type="number" min="0" />
           <button className="ghost" onClick={setAgentBudget}>set</button>
@@ -131,17 +132,17 @@ export default function AgentInspector({ agent }: { agent: Agent | null }) {
       </div>
 
       <div className="inspector-section">
-        <h4>Recent sessions</h4>
+        <h4>Recent AI work</h4>
         {executions.filter(e => e.agentId === agent.id).slice(0, 5).map(s => (
           <div className="row-line" key={s.id} style={{ cursor: 'pointer' }}
             onClick={() => navigate(`/studio?session=${s.id}`)}>
-            <span className={`badge ${s.status}`}>{s.status.replace('_', ' ')}</span>
-            {' '}<span className="mono dim">{s.backend}</span>
+            <span className={`badge ${s.status}`}>{sessionStatusLabel(s.status)}</span>
+            {' '}<span className="mono dim">{engineLabel(s.backend)}</span>
             {' '}<span className="mono dim">{s.id.slice(0, 12)}…</span>
           </div>
         ))}
         {executions.filter(e => e.agentId === agent.id).length === 0 &&
-          <div className="dim">no sessions yet</div>}
+          <div className="dim">no AI work yet</div>}
       </div>
 
       <div className="inspector-section">

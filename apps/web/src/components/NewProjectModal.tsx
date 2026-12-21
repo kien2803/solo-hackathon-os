@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useApp } from '../store/useApp';
 import { ApiError } from '../api/client';
+import { friendlyError } from '../labels';
 
 export default function NewProjectModal({ onClose }: { onClose: () => void }) {
   const createProject = useApp(s => s.createProject);
@@ -18,7 +19,7 @@ export default function NewProjectModal({ onClose }: { onClose: () => void }) {
       await createProject({ name: name.trim(), goal: goal.trim(), description: description.trim() });
       onClose();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : String(e));
+      setErr(friendlyError(e));
       setBusy(false);
     }
   };

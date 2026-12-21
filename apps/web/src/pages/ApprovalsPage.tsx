@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useApp } from '../store/useApp';
 import { ApiError } from '../api/client';
+import { friendlyError, taskStatusLabel } from '../labels';
 import type { ApprovalRequest } from '@shos/shared';
 
 export default function ApprovalsPage() {
@@ -15,7 +16,7 @@ export default function ApprovalsPage() {
     setErr('');
     const resolution = d === 'approved' ? '' : (window.prompt('Resolution note (optional)') ?? '');
     try { await decideApproval(id, d, resolution); }
-    catch (e) { setErr(e instanceof ApiError ? e.message : String(e)); }
+    catch (e) { setErr(friendlyError(e)); }
   };
 
   return (
@@ -47,7 +48,7 @@ export default function ApprovalsPage() {
             }}>{a.description}</pre>
             {task && (
               <div className="mono dim" style={{ fontSize: 12, marginBottom: 10 }}>
-                task: {task.title} · status {task.status} · artifacts: {task.artifacts.length}
+                task: {task.title} · {taskStatusLabel(task.status)} · files: {task.artifacts.length}
               </div>
             )}
             {a.status === 'pending' ? (

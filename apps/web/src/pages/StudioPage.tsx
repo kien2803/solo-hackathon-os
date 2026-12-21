@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api/client';
+import { engineLabel, friendlyError, sessionStatusLabel, taskStatusLabel } from '../labels';
 import { useApp } from '../store/useApp';
 import AgentInspector from '../components/AgentInspector';
 import DiffViewer from '../components/DiffViewer';
@@ -63,7 +64,7 @@ export default function StudioPage() {
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setErr('');
     try { await fn(); await refreshProject(); }
-    catch (e) { setErr(e instanceof ApiError ? e.message : String(e)); }
+    catch (e) { setErr(friendlyError(e)); }
     finally { setBusy(false); }
   };
 
@@ -72,25 +73,25 @@ export default function StudioPage() {
     <div className="studio">
       {/* ── left: navigation ─────────────────────────────────────────── */}
       <div className="studio-left">
-        <h4>Execution sessions</h4>
+        <h4>AI worker sessions</h4>
         {executions.map(s => (
           <div key={s.id}
             className={`studio-nav-item ${sel?.kind === 'session' && sel.id === s.id ? 'active' : ''}`}
             onClick={() => setSel({ kind: 'session', id: s.id })}>
-            <span className={`badge ${s.status}`}>{s.status}</span>
+            <span className={`badge ${s.status}`}>{sessionStatusLabel(s.status)}</span>
             <div>
               <div className="mono">{s.id.slice(0, 16)}…</div>
-              <div className="dim">{s.backend} · {s.agentId}</div>
+              <div className="dim">{engineLabel(s.backend)} · {s.agentId}</div>
             </div>
           </div>
         ))}
-        {executions.length === 0 && <div className="dim">No sessions.</div>}
+        {executions.length === 0 && <div className="dim">No AI work yet.</div>}
         <h4>Tasks</h4>
         {tasks.map(t => (
           <div key={t.id}
             className={`studio-nav-item ${sel?.kind === 'task' && sel.id === t.id ? 'active' : ''}`}
             onClick={() => setSel({ kind: 'task', id: t.id })}>
-            <span className={`badge ${t.status}`}>{t.status}</span>
+            <span className={`badge ${t.status}`}>{taskStatusLabel(t.status)}</span>
             <div>
               <div>{t.title}</div>
               <div className="dim">{t.assignedAgent}</div>
@@ -107,10 +108,10 @@ export default function StudioPage() {
 
         {sel?.kind === 'session' && session && (
           <div>
-            <h1 className="page-title">Session <span className="mono">{session.id}</span></h1>
+            <h1 className="page-title">AI worker <span className="mono">{session.id.slice(0, 16)}…</span></h1>
             <p className="page-sub">
-              <span className={`badge ${session.status}`}>{session.status}</span>{' '}
-              <span className="badge">{session.backend}</span>{' '}
+              <span className={`badge ${session.status}`}>{sessionStatusLabel(session.status)}</span>{' '}
+              <span className="badge">{engineLabel(session.backend)}</span>{' '}
               <span className="mono">{session.dispatchId ?? 'no dispatch id'}</span>{' '}
               {session.runId?.startsWith('http') &&
                 <a href={session.runId} target="_blank" rel="noreferrer">open in Devin ↗</a>}
@@ -157,7 +158,7 @@ export default function StudioPage() {
               <pre className="mono-block">{session.instructions}</pre></div>
 
             {session.resultSummary && (
-              <div className="card"><h3>Worker output (tail)</h3>
+              <div className="card"><h3>What the AI worker produced</h3>
                 <pre className="mono-block">{session.resultSummary}</pre></div>
             )}
             {session.diffSummary && (
@@ -180,7 +181,7 @@ export default function StudioPage() {
           <div>
             <h1 className="page-title">{task.title}</h1>
             <p className="page-sub">
-              <span className={`badge ${task.status}`}>{task.status}</span>{' '}
+              <span className={`badge ${task.status}`}>{taskStatusLabel(task.status)}</span>{' '}
               <span className="mono">{task.assignedAgent}</span>{' '}
               · created {new Date(task.createdAt).toLocaleString()}
             </p>
@@ -190,9 +191,9 @@ export default function StudioPage() {
               {executions.filter(e => e.taskId === task.id).map(s => (
                 <div className="row-line" key={s.id} style={{ cursor: 'pointer' }}
                   onClick={() => setSel({ kind: 'session', id: s.id })}>
-                  <span className={`badge ${s.status}`}>{s.status}</span>
+                  <span className={`badge ${s.status}`}>{sessionStatusLabel(s.status)}</span>
                   <span className="mono">{s.id.slice(0, 16)}…</span>
-                  <span className="dim">{s.backend}</span>
+                  <span className="dim">{engineLabel(s.backend)}</span>
                 </div>
               ))}
               {executions.filter(e => e.taskId === task.id).length === 0 &&

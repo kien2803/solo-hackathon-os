@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useApp } from '../store/useApp';
 import { ApiError, api } from '../api/client';
+import { friendlyError } from '../labels';
 import type { EvidenceKind, EvidenceStatus } from '@shos/shared';
 
 const KINDS: EvidenceKind[] = ['claim', 'observation', 'benchmark', 'demo_assertion'];
@@ -25,7 +26,7 @@ export default function EvidencePage() {
       });
       setForm({ kind: 'claim', statement: '', source: '', notes: '' });
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : String(e));
+      setErr(friendlyError(e));
     } finally { setBusy(false); }
   };
 
@@ -34,7 +35,7 @@ export default function EvidencePage() {
     const source = needsSource ? (window.prompt('Source for this verification (required)') ?? '') : undefined;
     if (needsSource && !source) { setErr('verification requires a source'); return; }
     try { await updateEvidence(id, { status, ...(source ? { source } : {}) }); }
-    catch (e) { setErr(e instanceof ApiError ? e.message : String(e)); }
+    catch (e) { setErr(friendlyError(e)); }
   };
 
   const readiness = async () => {
@@ -45,7 +46,7 @@ export default function EvidencePage() {
       setNote(`Readiness: ${r.verdict.replace('_', ' ')} — report at ${r.report.path} (v${r.report.version}), checklist at ${r.checklist.path}.`);
       await refreshProject();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : String(e));
+      setErr(friendlyError(e));
     } finally { setBusy(false); }
   };
 

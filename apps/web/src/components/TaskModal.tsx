@@ -3,6 +3,7 @@ import { useApp } from '../store/useApp';
 import { api, ApiError, pollRun } from '../api/client';
 import { allowedTransitions, TASK_PRIORITIES } from '@shos/shared';
 import type { AgentTask, TaskStatus, ActivityEvent, AgentRun } from '@shos/shared';
+import { engineLabel, friendlyError, runStatusLabel, taskStatusLabel } from '../labels';
 
 // Combined create + detail modal. Detail mode shows the transition
 // buttons the status machine allows, plus task event history.
@@ -49,7 +50,7 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
       else await updateTask(task.id, input);
       onClose();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : String(e));
+      setErr(friendlyError(e));
       setBusy(false);
     }
   };
@@ -83,10 +84,12 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
           return;
         }
         confirmed = window.confirm(
-          `Start a real '${resolved}' execution session for "${task!.title}"?` +
+          `Let ${task!.assignedAgent} do real AI work on "${task!.title}" via ${engineLabel(resolved)}?` +
           (resolved === 'devin'
-            ? (execCfg?.devinMaxAcu ? `\nACU cap: ${execCfg.devinMaxAcu}` : '\nNo ACU cap configured.')
-            : '\nThis dispatches a real coding worker on a registered repository.'));
+            ? (execCfg?.devinMaxAcu
+                ? `\nIt may use up to ${execCfg.devinMaxAcu} AI credits.`
+                : '\nThere is no per-session credit cap configured.')
+            : '\nA real coding worker will run on a registered repository.'));
         if (!confirmed) { setRunning(false); return; }
       }
       const accepted = await api.runTask(task!.id, {
@@ -98,7 +101,7 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
       setRuns(await api.taskRuns(task!.id));
       api.taskEvents(task!.id).then(setHistory).catch(() => {});
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : String(e));
+      setErr(friendlyError(e));
       await refreshProject().catch(() => {});
     } finally {
       setRunning(false);
@@ -120,16 +123,18 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
           return;
         }
         confirmed = window.confirm(
-          `Start a real '${cfg.backend}' execution session for "${task!.title}"?` +
+          `Send "${task!.title}" to a real ${engineLabel(cfg.backend)} worker?` +
           (cfg.backend === 'devin'
-            ? (cfg.devinMaxAcu ? `\nACU cap: ${cfg.devinMaxAcu}` : '\nNo ACU cap configured.')
-            : '\nThis dispatches a real coding worker on a registered repository.'));
+            ? (cfg.devinMaxAcu
+                ? `\nIt may use up to ${cfg.devinMaxAcu} AI credits.`
+                : '\nThere is no per-session credit cap configured.')
+            : '\nA real coding worker will run on a registered repository.'));
         if (!confirmed) { setBusy(false); return; }
       }
       await api.delegateTask(task!.id, undefined, confirmed);
       await refreshProject();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : String(e));
+      setErr(friendlyError(e));
     } finally {
       setBusy(false);
     }
@@ -142,7 +147,7 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
       await refreshProject();
       onClose();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : String(e));
+      setErr(friendlyError(e));
       setBusy(false);
     }
   };
@@ -154,7 +159,7 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
       await refreshProject();
       onClose();
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : String(e));
+      setErr(friendlyError(e));
       setBusy(false);
     }
   };
@@ -175,24 +180,24 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
 
         {!isNew && (
           <div className="toolbar" style={{ marginBottom: 12 }}>
-            <span className={`badge ${task.status}`}>{task.status}</span>
+            <span className={`badge ${task.status}`}>{taskStatusLabel(task.status)}</span>
             <span className="grow" />
             {allowedTransitions(task.status).map(to => (
               <button key={to} disabled={busy} onClick={() => doTransition(to)}
                 className={to === 'review' || to === 'in_progress' ? 'primary' : ''}>
-                → {to}
+                → {taskStatusLabel(to)}
               </button>
             ))}
             {canRun && (
               <>
                 <select value={engine} onChange={e => setEngine(e.target.value)}
-                  title="Run engine — auto resolves the project's backend; 'llm' is the in-process reasoning loop for light work.">
-                  <option value="auto">auto engine</option>
-                  <option value="llm">llm loop</option>
+                  title="How the agent works — auto follows the project setting; in-app reasoning for light tasks; a cloud/local worker for real execution.">
+                  <option value="auto">auto</option>
+                  <option value="llm">{engineLabel('llm')}</option>
                   {(execCfg?.backends ?? [])
                     .filter(b => b.name !== 'disabled' && b.name !== 'demo')
                     .map(b => (
-                      <option key={b.name} value={b.name}>{b.name} session</option>
+                      <option key={b.name} value={b.name}>{engineLabel(b.name)}</option>
                     ))}
                 </select>
                 <button className="primary" disabled={running || busy} onClick={runAgent}>
@@ -259,9 +264,9 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
             <div className="timeline" style={{ maxHeight: 200, overflowY: 'auto' }}>
               {runs.map(r => (
                 <div className="tl-item" key={r.id}>
-                  <span className={`badge ${r.status === 'completed' ? 'completed' : 'failed'}`}>{r.status}</span>
+                  <span className={`badge ${r.status === 'completed' ? 'completed' : 'failed'}`}>{runStatusLabel(r.status)}</span>
                   {' '}<span className="mono dim">{r.provider}{r.demo ? ' · DEMO' : ''}</span>
-                  {' '}<span className="badge">{r.engine}</span>
+                  {' '}<span className="badge">{engineLabel(r.engine)}</span>
                   {' '}— {r.artifactsWritten} artifact(s), {r.iterations} iteration(s)
                   {r.summary && <div style={{ fontSize: 12, marginTop: 4 }}>{r.summary.slice(0, 300)}</div>}
                   {r.error && <div className="error-banner" style={{ fontSize: 12, marginTop: 4 }}>{r.error}</div>}

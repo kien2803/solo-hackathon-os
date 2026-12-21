@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp } from '../store/useApp';
 import { api, pollRun, ApiError } from '../api/client';
+import { engineLabel, friendlyError, nextActionTitle, runStatusLabel, sessionStatusLabel } from '../labels';
 import { deriveNextAction } from '@shos/shared';
 import type { AgentRun, ExecutionSession, ProviderInfo } from '@shos/shared';
 
@@ -47,14 +48,14 @@ export default function CommandCenter() {
   const act = async (key: string, fn: () => Promise<void>) => {
     setBusy(key); setMessage('');
     try { await fn(); await refreshProject(); if (project) setRuns(await api.projectRuns(project.id)); }
-    catch (e) { setError(e instanceof ApiError ? e.message : String(e)); }
+    catch (e) { setError(friendlyError(e)); }
     finally { setBusy(''); }
   };
 
   const runNext = () => act('run-next', async () => {
     const accepted = await api.runNextTask(project!.id);
     const finished = await pollRun(accepted.id);
-    setMessage(`Run ${finished.id} finished: ${finished.status}.`);
+    setMessage(`Run ${finished.id} finished: ${runStatusLabel(finished.status)}.`);
   });
 
   const kickoff = () => act('kickoff', async () => {
@@ -95,7 +96,7 @@ export default function CommandCenter() {
       <section className={`next-action-card ${nextAction.kind === 'run_next' || nextAction.kind === 'start_workflow' ? '' : 'attention'}`}>
         <div className="next-action-copy">
           <div className="eyebrow">NEXT ACTION</div>
-          <h2>{nextAction.kind.replace(/_/g, ' ')}</h2>
+          <h2>{nextActionTitle(nextAction.kind)}</h2>
           <p>
             {nextAction.kind === 'review_decisions' && `${nextAction.pendingApprovals} decision(s) are blocking the team.`}
             {nextAction.kind === 'inspect_failures' && `${nextAction.failedTasks} task(s) failed — inspect before retrying.`}
@@ -136,11 +137,11 @@ export default function CommandCenter() {
           {activeSessions.map(s => (
             <div className="list-row" key={s.id}>
               <span className={`badge ${s.status === 'awaiting_collection' ? 'needs_approval' : 'in_progress'}`}>
-                {s.status.replace('_', ' ')}
+                {sessionStatusLabel(s.status)}
               </span>
               <span className="grow">
-                worker · {s.backend}{s.backend === 'demo' ? ' · DEMO' : ''}
-                {s.worktree ? '' : ' · no worktree'}
+                AI worker · {engineLabel(s.backend)}{s.backend === 'demo' ? ' · DEMO' : ''}
+                {s.worktree ? '' : ' · no workspace'}
               </span>
               {s.status === 'awaiting_collection' && (
                 <button disabled={!!busy} onClick={() => sessionAction(s, 'collect')}>Collect</button>
@@ -161,8 +162,8 @@ export default function CommandCenter() {
               <div className="eyebrow" style={{ marginTop: 12 }}>RECENT SESSIONS</div>
               {recentSessions.map(s => (
                 <div className="list-row" key={s.id}>
-                  <span className={`badge ${s.status === 'completed' ? 'completed' : 'failed'}`}>{s.status}</span>
-                  <span className="grow mono dim">{s.backend}{s.verifyStatus ? ` · verify ${s.verifyStatus}` : ''}</span>
+                  <span className={`badge ${s.status === 'completed' ? 'completed' : 'failed'}`}>{sessionStatusLabel(s.status)}</span>
+                  <span className="grow mono dim">{engineLabel(s.backend)}{s.verifyStatus ? ` · checks ${s.verifyStatus}` : ''}</span>
                   <span className="dim">{new Date(s.updatedAt).toLocaleString()}</span>
                 </div>
               ))}

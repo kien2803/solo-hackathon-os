@@ -2,11 +2,18 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useApp } from '../store/useApp';
 import type { BudgetPolicy, UsageRecord } from '@shos/shared';
+import { friendlyError, metricSourceLabel, USAGE_KIND_LABEL } from '../labels';
 
 type UsageData = Awaited<ReturnType<typeof api.projectUsage>>;
 
-const SOURCE_LABEL: Record<string, string> = {
-  actual: 'actual', estimated: 'estimated', unavailable: 'unavailable',
+const SCOPE_LABEL: Record<BudgetPolicy['scope'], string> = {
+  devin_sessions: 'Max parallel AI workers',
+  project: 'Per project',
+  agent: 'Per agent',
+  task: 'Per task',
+};
+const METRIC_LABEL: Record<BudgetPolicy['metric'], string> = {
+  acus: 'AI credits', total_tokens: 'Tokens', sessions: 'Sessions', cost: 'Cost estimate',
 };
 
 function fmtTokens(r: UsageRecord): string {
@@ -39,7 +46,7 @@ export default function UsagePage() {
         api.devinUsage(),
       ]);
       setData(u); setAgentRows(a); setDevin(d); setErr('');
-    } catch (e) { setErr((e as Error).message); }
+    } catch (e) { setErr(friendlyError(e)); }
   }, [currentProjectId]);
 
   useEffect(() => { load(); }, [load]);
@@ -50,7 +57,7 @@ export default function UsagePage() {
     try {
       await api.setBudgetPolicy({ scope, scopeId: scopeId || undefined, metric, maxValue: v });
       await load();
-    } catch (e) { setErr((e as Error).message); }
+    } catch (e) { setErr(friendlyError(e)); }
   };
 
   if (!currentProjectId) {
@@ -81,10 +88,11 @@ export default function UsagePage() {
   const sum = data?.summary;
   return (
     <div>
-      <h1 className="page-title">Usage &amp; Budget</h1>
+      <h1 className="page-title">AI spend &amp; budgets</h1>
       <p className="page-sub">
-        Provider consumption ledger — actual, estimated and unavailable metrics are
-        labelled distinctly. Only <b>actual</b> figures count against budgets.
+        What your AI team has consumed — <b>Confirmed</b> figures come from the provider,
+        <b> Estimated</b> is a labelled guess, <b>Not reported</b> means the provider
+        gave no number. Only confirmed figures count against budgets.
       </p>
       {err && <div className="card error-banner">{err}</div>}
 
@@ -92,15 +100,15 @@ export default function UsagePage() {
         <div className="stats-row">
           <div className="stat card">
             <div className="stat-num">{sum.llmTokens.tokens.toLocaleString()}</div>
-            <div className="stat-label">LLM tokens (actual)</div>
+            <div className="stat-label">LLM tokens (confirmed)</div>
           </div>
           <div className="stat card">
             <div className="stat-num">{sum.devinAcus.units.toLocaleString()}</div>
-            <div className="stat-label">Devin ACU (actual)</div>
+            <div className="stat-label">AI credits used</div>
           </div>
           <div className="stat card">
             <div className="stat-num">{sum.sessions.count}</div>
-            <div className="stat-label">Execution sessions</div>
+            <div className="stat-label">AI worker sessions</div>
           </div>
           <div className="stat card">
             <div className="stat-num">{sum.estimated.count}</div>
@@ -108,38 +116,38 @@ export default function UsagePage() {
           </div>
           <div className="stat card">
             <div className="stat-num">{sum.unavailable.count}</div>
-            <div className="stat-label">Unavailable metrics</div>
+            <div className="stat-label">Unreported metrics</div>
           </div>
         </div>
       )}
 
-      <h2>Devin account vs internal allocation</h2>
+      <h2>Devin account vs your budgets</h2>
       <div className="card">
         {devin ? (
           <>
             <div className="row-line">
               <span className={`badge ${devin.configured ? 'completed' : 'failed'}`}>
-                {devin.configured ? 'devin configured' : 'devin not configured'}
+                {devin.configured ? 'Devin connected' : 'Devin not connected'}
               </span>
-              {' '}account quota: <b>{devin.account.source}</b>
-              {' — '}consumed <b>{devin.account.consumedUnits}</b> ACU (actual)
-              {devin.account.heldUnits > 0 && <>{' · '}<b>{devin.account.heldUnits}</b> in-flight</>}
+              {' '}account quota: <b>not reported by Devin</b>
+              {' — '}consumed <b>{devin.account.consumedUnits}</b> AI credits (confirmed)
+              {devin.account.heldUnits > 0 && <>{' · '}<b>{devin.account.heldUnits}</b> held for running work</>}
             </div>
             <div className="dim" style={{ marginTop: 4 }}>{devin.account.note}</div>
             <div className="row-line" style={{ marginTop: 6 }}>
-              internal: global budget <b>{devin.internal.globalBudget ?? '—'}</b>
-              {' · '}session cap <b>{devin.internal.sessionCap ?? '—'}</b>
-              {' · '}concurrency <b>{devin.internal.concurrencyLimit ?? '—'}</b>
+              your budgets: global <b>{devin.internal.globalBudget ?? '—'}</b>
+              {' · '}per-session cap <b>{devin.internal.sessionCap ?? '—'}</b>
+              {' · '}max parallel workers <b>{devin.internal.concurrencyLimit ?? '—'}</b>
             </div>
           </>
         ) : <div className="dim">loading…</div>}
       </div>
 
-      <h2>Per-agent ACU allocation</h2>
+      <h2>AI credits per agent</h2>
       <div className="card">
         <table className="table">
           <thead>
-            <tr><th>Agent</th><th>Allocated</th><th>Used</th><th>Reserved</th><th>Remaining</th>
+            <tr><th>Agent</th><th>Budget</th><th>Used</th><th>Held</th><th>Left</th>
               <th>Sessions</th><th>Tasks ✓/✗/▶</th></tr>
           </thead>
           <tbody>
@@ -153,7 +161,7 @@ export default function UsagePage() {
                   {a.remainingAcu ?? '—'}
                   {a.remainingAcu != null && a.allocatedAcu != null &&
                     a.remainingAcu <= a.allocatedAcu * 0.2 &&
-                    <span className="badge failed" style={{ marginLeft: 6 }}>low</span>}
+                    <span className="badge failed" style={{ marginLeft: 6 }}>running low</span>}
                 </td>
                 <td>{a.activeSessions}</td>
                 <td>{a.tasks.completed}/{a.tasks.failed}/{a.tasks.running}</td>
@@ -163,14 +171,13 @@ export default function UsagePage() {
         </table>
       </div>
 
-      <h2>Budget policies</h2>
+      <h2>Budget rules</h2>
       <div className="card">
         <div className="toolbar">
           <select value={scope} onChange={e => setScope(e.target.value as BudgetPolicy['scope'])}>
-            <option value="devin_sessions">devin_sessions</option>
-            <option value="project">project</option>
-            <option value="agent">agent</option>
-            <option value="task">task</option>
+            {(Object.keys(SCOPE_LABEL) as BudgetPolicy['scope'][]).map(k => (
+              <option key={k} value={k}>{SCOPE_LABEL[k]}</option>
+            ))}
           </select>
           {(scope === 'agent' || scope === 'task' || scope === 'project') && (
             scope === 'agent' ? (
@@ -184,20 +191,19 @@ export default function UsagePage() {
             )
           )}
           <select value={metric} onChange={e => setMetric(e.target.value as BudgetPolicy['metric'])}>
-            <option value="sessions">sessions</option>
-            <option value="total_tokens">total tokens</option>
-            <option value="acus">ACU</option>
-            <option value="cost">cost</option>
+            {(Object.keys(METRIC_LABEL) as BudgetPolicy['metric'][]).map(k => (
+              <option key={k} value={k}>{METRIC_LABEL[k]}</option>
+            ))}
           </select>
           <input placeholder="max" value={maxValue} onChange={e => setMaxValue(e.target.value)}
             style={{ width: 80 }} type="number" min="0" />
-          <button onClick={addPolicy}>Add policy</button>
+          <button onClick={addPolicy}>Add rule</button>
         </div>
-        {(data?.policies ?? []).length === 0 && <div className="empty">No budget policies — spending is uncapped.</div>}
+        {(data?.policies ?? []).length === 0 && <div className="empty">No budget rules — spending is uncapped.</div>}
         {(data?.policies ?? []).map(p => (
           <div className="row-line" key={p.id}>
-            <span className="badge">{p.scope}{p.scopeId ? `:${p.scopeId}` : ''}</span>
-            <span>{p.metric} ≤ {p.maxValue}</span>
+            <span className="badge">{SCOPE_LABEL[p.scope]}{p.scopeId ? ` · ${p.scopeId}` : ''}</span>
+            <span>{METRIC_LABEL[p.metric]} ≤ {p.maxValue}</span>
             <span className="dim">{new Date(p.createdAt).toLocaleDateString()}</span>
             <button className="ghost" onClick={async () => {
               await api.deleteBudgetPolicy(p.id); await load();
@@ -209,10 +215,10 @@ export default function UsagePage() {
       <h2>Daily usage</h2>
       <div className="card">
         {daily.length === 0
-          ? <div className="empty">No usage in the selected window.</div>
+          ? <div className="empty">No confirmed usage in the selected window.</div>
           : (
             <table className="table">
-              <thead><tr><th>Day</th><th>Devin ACU</th><th>LLM tokens</th><th>Sessions</th></tr></thead>
+              <thead><tr><th>Day</th><th>AI credits</th><th>LLM tokens</th><th>Sessions</th></tr></thead>
               <tbody>
                 {daily.map(d => (
                   <tr key={d.day}>
@@ -227,7 +233,7 @@ export default function UsagePage() {
           )}
       </div>
 
-      <h2>Records</h2>
+      <h2>Detailed records</h2>
       <div className="card">
         <div className="toolbar" style={{ marginBottom: 8 }}>
           <select value={filterAgent} onChange={e => setFilterAgent(e.target.value)}>
@@ -253,11 +259,11 @@ export default function UsagePage() {
               <tr key={r.id}>
                 <td className="dim">{new Date(r.createdAt).toLocaleString()}</td>
                 <td>{r.provider}{r.model ? `/${r.model}` : ''}</td>
-                <td><span className="badge">{r.kind}</span></td>
+                <td><span className="badge">{USAGE_KIND_LABEL[r.kind] ?? r.kind}</span></td>
                 <td className="mono">{r.agentId ?? '—'}</td>
                 <td>{fmtTokens(r)}</td>
                 <td>{r.units != null ? r.units : '—'}{r.costEstimate != null ? ` ($${r.costEstimate.toFixed(4)} est.)` : ''}</td>
-                <td><span className={`badge source-${r.metricSource}`}>{SOURCE_LABEL[r.metricSource]}</span></td>
+                <td><span className={`badge source-${r.metricSource}`}>{metricSourceLabel(r.metricSource)}</span></td>
               </tr>
             ))}
           </tbody>

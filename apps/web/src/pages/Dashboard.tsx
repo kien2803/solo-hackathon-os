@@ -4,6 +4,7 @@ import { useApp } from '../store/useApp';
 import { api, pollRun } from '../api/client';
 import type { NextActionKind, ProviderInfo, TaskStatus } from '@shos/shared';
 import { deriveNextAction } from '@shos/shared';
+import { engineLabel, friendlyError, taskStatusLabel } from '../labels';
 
 const STATUS_ORDER: TaskStatus[] = [
   'in_progress', 'review', 'needs_approval', 'blocked', 'failed', 'pending', 'completed', 'cancelled',
@@ -143,7 +144,7 @@ export default function Dashboard() {
       }
       await refreshProject();
     } catch (error) {
-      setError((error as Error).message);
+      setError(friendlyError(error));
     } finally {
       setBusy(false);
     }
@@ -215,7 +216,7 @@ export default function Dashboard() {
                 <div className="stage-row" key={stage.key}>
                   <span className={`stage-number ${stage.status === 'completed' ? 'done' : stage.status === 'in_progress' || stage.status === 'review' ? 'active' : ''}`}>{stage.status === 'completed' ? '✓' : index + 1}</span>
                   <div className="stage-copy"><b>{stage.label}</b><span>{stage.agent}</span></div>
-                  <span className={`badge ${stage.status === 'not_started' ? 'pending' : stage.status}`}>{stage.status.replace('_', ' ')}</span>
+                  <span className={`badge ${stage.status === 'not_started' ? 'pending' : stage.status}`}>{stage.status === 'not_started' ? 'not started' : taskStatusLabel(stage.status as TaskStatus)}</span>
                 </div>
               ))}
             </div>
@@ -245,7 +246,7 @@ export default function Dashboard() {
         <div className="section-heading">
           <div><div className="eyebrow">EXECUTION SETUP</div><h2>Backend &amp; repositories</h2></div>
           <span className={`badge ${execCfg?.devinConfigured ? 'completed' : 'pending'}`}>
-            {execCfg ? (execCfg.devinConfigured ? 'devin connected' : 'devin not configured') : '…'}
+            {execCfg ? (execCfg.devinConfigured ? 'Devin connected' : 'Devin not connected') : '…'}
           </span>
         </div>
         <div className="toolbar">
@@ -254,33 +255,33 @@ export default function Dashboard() {
             try {
               await api.updateProject(project.id, { execBackend: e.target.value });
               await refreshProject(); setSetupErr('');
-            } catch (err) { setSetupErr((err as Error).message); }
+            } catch (err) { setSetupErr(friendlyError(err)); }
           }}>
-            <option value="">server default ({execCfg?.backend ?? '…'})</option>
+            <option value="">server default ({execCfg?.backend ? engineLabel(execCfg.backend) : '…'})</option>
             {(execCfg?.backends ?? []).map(b => (
-              <option key={b.name} value={b.name}>{b.name}{b.demo ? ' (demo)' : ''}</option>
+              <option key={b.name} value={b.name}>{engineLabel(b.name)}</option>
             ))}
           </select>
         </div>
         {setupErr && <div className="error-banner">{setupErr}</div>}
         {repos.map(r => (
           <div className="row-line" key={r.id}>
-            <span className="badge">{r.kind}</span>
+            <span className="badge">{r.kind === 'git_remote' ? 'GitHub repo' : 'Local folder'}</span>
             <span className="mono grow">{r.name} → {r.locator}</span>
             {r.isDefault && <span className="badge completed">default</span>}
           </div>
         ))}
         {repos.length === 0 && (
-          <div className="dim">No repositories registered — Devin sessions need a
-            <b> git_remote</b> repo (owner/repo) to work on.</div>
+          <div className="dim">No repositories registered — Devin needs a
+            <b> GitHub repo</b> (owner/repo) to work on.</div>
         )}
         <div className="toolbar" style={{ marginTop: 6 }}>
           <input placeholder="name" value={repoForm.name} style={{ width: 100 }}
             onChange={e => setRepoForm({ ...repoForm, name: e.target.value })} />
           <select value={repoForm.kind}
             onChange={e => setRepoForm({ ...repoForm, kind: e.target.value as 'local_path' | 'git_remote' })}>
-            <option value="git_remote">git_remote</option>
-            <option value="local_path">local_path</option>
+            <option value="git_remote">GitHub repo</option>
+            <option value="local_path">Local folder</option>
           </select>
           <input placeholder={repoForm.kind === 'git_remote' ? 'owner/repo' : '/abs/path'}
             value={repoForm.locator} style={{ flex: 1 }}
@@ -293,7 +294,7 @@ export default function Dashboard() {
                 });
                 setRepoForm({ name: '', kind: 'git_remote', locator: '' });
                 setSetupErr(''); loadSetup();
-              } catch (err) { setSetupErr((err as Error).message); }
+              } catch (err) { setSetupErr(friendlyError(err)); }
             }}>register</button>
         </div>
       </div>
@@ -304,7 +305,7 @@ export default function Dashboard() {
           {STATUS_ORDER.map(status => {
             const list = tasks.filter(task => task.status === status);
             if (!list.length) return null;
-            return <div className="list-row" key={status}><span className={`badge ${status}`}>{status.replace('_', ' ')}</span><span className="grow dim">{list.length} task(s)</span><span className="mono dim">{list.slice(0, 2).map(t => t.title).join(' · ')}{list.length > 2 ? ' …' : ''}</span></div>;
+            return <div className="list-row" key={status}><span className={`badge ${status}`}>{taskStatusLabel(status)}</span><span className="grow dim">{list.length} task(s)</span><span className="mono dim">{list.slice(0, 2).map(t => t.title).join(' · ')}{list.length > 2 ? ' …' : ''}</span></div>;
           })}
           {tasks.length === 0 && <div className="guided-empty">No tasks yet. Use the button above to create your guided workflow.</div>}
         </div>

@@ -579,3 +579,33 @@ To use a real LLM: set `SHOS_LLM_BASE_URL` (e.g. `https://api.openai.com/v1`),
   you disagree with.
 - Demo Mode is honest but content-free — worth wiring a real provider
   (`SHOS_LLM_*`) soon; the whole pipeline already works with it.
+
+## Founder-language pass (UX P0)
+
+The UI now speaks founder terms instead of internal jargon — display-layer
+only, zero logic changes:
+
+- **`apps/web/src/labels.ts`** — the single translation map: `engineLabel`
+  (devin → "Devin (cloud AI)", orca → "Local worker", demo → "Demo
+  (simulated)"), `sessionStatusLabel`/`taskStatusLabel`/`runStatusLabel`/
+  `agentStatusLabel` (`awaiting_collection` → "Ready to collect"),
+  `metricSourceLabel` (actual → "Confirmed"), `USAGE_KIND_LABEL`
+  (devin_acu → "AI credits"), `NEXT_ACTION_TITLE`, and `friendlyError`
+  which maps DomainError codes to a plain message + suggested action
+  (BUDGET_EXCEEDED → "Out of AI credits …", REPO_REQUIRED → "add one on
+  the Dashboard").
+- Applied across TaskModal, AgentInspector ("AI credits" panel,
+  budget/used/held/left), UsagePage ("AI spend & budgets", Budget/Used/
+  Held/Left columns, friendly scope/metric names, "Detailed records"),
+  StudioPage ("AI worker sessions", engine badges), CommandCenter
+  (session titles, next-action titles), Dashboard (engine select labels,
+  "GitHub repo"/"Local folder" repo kinds, "Devin connected"), AgentsPage
+  and ApprovalsPage.
+- All `catch` sites on the edited pages now route through
+  `friendlyError`, so raw `CONFIRMATION_REQUIRED`-style codes never reach
+  the Founder unlabelled.
+
+Verified: `npm run typecheck` clean, `npm test` 164/164, `npm run build` clean.
+
+Next: P1 of the founder-UX pass (Dashboard setup checklist, agent credit
+progress bars, TaskModal "Run" as the primary path with Advanced options).

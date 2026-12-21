@@ -1,124 +1,134 @@
 # Base Solutions
 
-An AI-powered operating team for a solo product builder competing in **The
-Dreamer** track. You are the **Human Lead** — an Orchestrator plus specialized
-agents (Product Strategist, Innovation Researcher, Solution Architect, MVP
-Builder, Critic / Jury Reviewer, Debugger) produce **verifiable artifacts** in
-a shared workspace under human control.
+A founder-centric **AI workforce workspace**. You are the Founder — an
+Orchestrator (Chief of Staff) plus six specialized agents (Product
+Strategist, Innovation Researcher, Solution Architect, MVP Builder,
+Critic / Jury Reviewer, Debugger) produce **verifiable artifacts** in a
+shared workspace under your control. Built originally for **The Dreamer**
+hackathon track; now a general operating system for a one-person AI team.
 
-## Status: Milestone 8 in progress — Provider Preflight done
+## Status: Blueprint V1 complete (see `docs/BLUEPRINT_V1.md`)
 
 ## Features
 
+### AI workforce
+- **Seven-agent roster** — Orchestrator + six specialists, each with
+  identity, capabilities, and a **versioned skill pack**
+  (`skills/agents/<id>/{manifest.json, instructions.md}` + three shared
+  packs). Skill content is repo-versioned; the DB tracks assignments,
+  versions and checksums.
+- **Skills ≠ permissions** — a skill may *suggest* tools, but the
+  effective tool set is `suggestedTools ∩ agent.capabilities`. Uncovered
+  requirements surface as warnings, never silent grants.
+- **Direct agent chat** — persistent per-agent conversations with
+  per-turn provenance (skills used, provider, token usage). A
+  conversation converts to a real task in one click.
+- **Team collaboration** — `handoff.create` lets any agent transfer work
+  with objective/findings/artifacts/acceptance-criteria; the Founder
+  decides acceptance, and accepting can spawn the receiver's task with
+  full context. Team Chat mixes founder posts, handoff notices and the
+  **read-only Team Reporter** (five-section plain-language reports,
+  Vietnamese by default, on-demand only).
+
 ### Guided workflow
-- **Dreamer kickoff** — one click creates five gated stages: problem brief →
-  solution concept → architecture → MVP plan → jury review. Each stage
-  depends on *all* its ancestors, so the Critic reviews every upstream
-  deliverable. Idempotent on repeat calls.
-- **Run next task** — executes exactly one task whose dependencies are all
-  approved; `NO_READY_TASK` while the approval gate blocks. The same shared
-  `findReadyTask` rule drives the Overview's next-step card — the UI can
-  never offer a task the server would refuse.
+- **Dreamer kickoff** — one click creates five gated stages: problem
+  brief → solution concept → architecture → MVP plan → jury review.
+  Each stage depends on *all* ancestors. Idempotent.
+- **Run next task** — executes one ready task; `NO_READY_TASK` while the
+  approval gate blocks. Shared `findReadyTask` rule between UI + server.
 - **Orchestrator plans** — `POST /api/projects/:id/decompose` asks the
-  Orchestrator for a task graph; the LLM output is validated (agent IDs,
-  backward-only dependency indices, acceptance criteria, ≤10 tasks) and
-  parked as a `plan_proposal` approval — tasks materialize only on human
-  approval.
-- **Task management** — enforced state machine (`pending → in_progress →
-  review → completed`, plus `blocked`, `failed`, `needs_approval`,
-  `cancelled`), dependency gating, cycle detection.
-- **Quality loop** — bounded retries on failure, one-click escalation of a
-  failed run to the Debugger, evaluation passes on reviewed work.
+  Orchestrator for a task graph; validated output is parked as a
+  `plan_proposal` approval — tasks materialize only on approval.
+
+### Execution — real coding agents
+- **`execution.delegate` tool** (builder capability) hands a task to an
+  external coding backend via a server-side bridge — agents never get a
+  shell. The collected result lands as a labelled artifact + `unverified`
+  evidence; the task still waits at `review` for your decision.
+- **Three backends** (`SHOS_EXEC_BACKEND`):
+  - `orca` — local workers via the verified Orca CLI contract
+    (run → task → worker, confirmed vs abandoned stops).
+  - `devin` — billed Devin API **v3** sessions. Requires explicit Founder
+    confirmation per session, budget-guarded, ACU consumption recorded.
+  - `demo` — clearly labelled simulated output (default).
+- **Build & verify** — allowlisted verify commands (`SHOS_VERIFY_CMDS`)
+  run inside the session worktree; outcome + diff captured on the session.
+
+### Usage & budget
+- **Append-only usage ledger** — every LLM call (runs, chat, reports) and
+  every execution session is recorded with `actual / estimated /
+  unavailable` metric sources. Demo-provider figures are `estimated` —
+  never presented as real consumption.
+- **Budget guard** — per-agent / per-task / per-project token and cost
+  caps plus a max-concurrent-Devin-sessions policy. Breaches return 429
+  `BUDGET_EXCEEDED`. Only *actual* metrics count.
+- **Usage page** — summary cards, policy CRUD, per-record source labels.
+
+### Professional workspace
+- **Studio** (`/studio`) — three panels: sessions + tasks navigation, a
+  detail workbench (instructions, worker output, diff viewer, verify
+  runner, Devin messaging), and an agent inspector (skills, effective
+  tools, current work, pending approvals).
+- **Command Center** (`/command`) — next-action card, live runs +
+  sessions, pending decisions, agent status.
+- **My Decisions** — approval center; **Files** — real workspace browser;
+  **Evidence / Activity** — claim register and audit trail.
 
 ### Human control — the approval gate
-- Entering `review` always opens a `task_review` approval; the **only** path
-  to `completed` is a human decision (`approved` / `rejected` /
-  `changes_requested`). The state machine rejects `review → completed`
-  from anywhere else.
-- Agents have no shell, eval, or exec — only four typed tools
-  (`workspace.list_files`, `workspace.read_file`, `artifact.write`,
-  `evidence.record`) gated by per-agent `capabilities`.
-- Bounded runs: max 10 iterations, 120 s timeout; a run only moves a task to
-  `review` if it actually wrote ≥1 artifact — talk without output doesn't
-  count.
+- Entering `review` always opens a `task_review` approval; the **only**
+  path to `completed` is a human decision. The state machine rejects
+  `review → completed` from anywhere else.
+- Agents have no shell/eval/exec — only typed tools gated by
+  `agent.capabilities` (`workspace.*`, `artifact.write`, `evidence.record`,
+  `research.*`, `execution.delegate`, `handoff.create`).
+- Bounded runs: max 10 iterations, 120 s timeout; a run only moves a
+  task to `review` if it actually produced ≥1 artifact.
+- Billed execution needs a visible confirmation — enforced in
+  `delegate()`, not just the UI.
 
 ### Evidence & reports
-- **Evidence register** — every pitch claim is a first-class record
-  (`claim | observation | benchmark | demo_assertion`). Agents record via
-  the `evidence.record` tool but entries land `unverified`/`unknown`;
-  only a human can mark `verified` (source required). `refuted` entries
-  stay as audit trail — nothing is deleted.
-- **Progress report** — deterministic report from live tasks/approvals/
-  artifacts/runs/evidence, versioned at `reports/progress-report.md`;
-  blocked work names its unmet dependencies, unknowns are labelled.
-- **Readiness report** — rubric verdict (`ready | needs_work | not_ready`)
-  over the five mandated deliverables, evidence coverage, open approvals
-  and unfinished tasks; versions `submission/readiness-report.md` +
-  `submission/demo-checklist.md` whose fallback plan names every
-  unverified demo assertion.
-- **Append-only event log** → per-project Activity feed; every mutation is
-  audited. Agent runs write full JSON traces to `logs/agent-traces/`.
+- **Evidence register** — claims are first-class records
+  (`claim | observation | benchmark | demo_assertion`). Agent-recorded
+  entries land `unverified`; only a human can verify (source required).
+- **Progress / readiness reports** — deterministic functions over live
+  state, versioned as artifacts; unknowns are labelled, never asserted.
+- **Append-only event log** — every mutation audited; runs write full
+  JSON traces to `logs/agent-traces/`.
 
 ### Provider
-- Works with any OpenAI-compatible endpoint (`SHOS_LLM_BASE_URL`,
-  `SHOS_LLM_API_KEY`, `SHOS_LLM_MODEL`) — unset → **Demo Mode**, which
-  always labels its output synthetic.
-- **Provider preflight** — `POST /api/runtime/provider/check` sends one
-  fixed, minimal request → `ok` + latency. Demo Mode reports *not tested*
-  (never a success), upstream error bodies are masked server-side,
-  credentials never leave the server. Single-flight lock on concurrent
-  checks.
-
-### Interface
-- **Setup guide (M9)** — first-run checklist with live status: app
-  reachable → AI provider (Demo Mode shows the server-side `SHOS_LLM_*`
-  variables; real providers get the preflight "Test connection") → first
-  project → start the workflow. Dismissible, persisted, and always
-  reachable again via sidebar → "Setup guide" or `/setup`.
-- **Overview** — one context-aware primary action (decisions → failures →
-  start → run → readiness → up-to-date), the five stages in plain language,
-  Demo Mode notice.
-- **Tasks** — guided-workflow actions primary, advanced actions under
-  "More actions", plain-language columns, keyboard-accessible cards.
-- **My Decisions** — the approval center (badge shows pending count).
-- **AI Team** — roster, capabilities, live status, provider preflight.
-- **Files** — real workspace browser + artifact content.
-- **Evidence / Activity** — the claim register and the audit trail.
-- Responsive layout down to phone width; dark "command center" theme.
+- Any OpenAI-compatible endpoint (`SHOS_LLM_*`) — unset → **Demo Mode**,
+  always labelled synthetic.
+- **Preflight** — `POST /api/runtime/provider/check` → `ok` + latency;
+  Demo Mode reports *not tested*; upstream errors masked server-side.
 
 ## How it works
 
-### System layers
-
 ```mermaid
 flowchart TB
-    UI["React SPA :5173<br/>Overview · Tasks · AI Team · Files<br/>Evidence · Activity · My Decisions"]
+    UI["React SPA :5173<br/>Overview · Command · Team Chat · Tasks<br/>AI Team · Studio · Files · Evidence<br/>Usage · Activity · My Decisions"]
     API["Fastify REST :3210"]
     UI -->|HTTP + JSON| API
     subgraph Server["apps/server"]
-        R["routes/<br/>projects · tasks · agents · artifacts<br/>approvals · evidence · workflow<br/>provider · runs"]
-        D["domain/<br/>tasks · approvals · artifacts · evidence<br/>readiness · progress · runs · events"]
-        RT["runtime/<br/>engine loop · tool registry · prompts · context"]
-        WS["workspace/<br/>path-escape + symlink boundary"]
-        DB[("node:sqlite<br/>migrations v1–v5")]
-        FS[/"data/workspaces/&lt;projectId&gt;/<br/>real files"/]
-        LLM["LLMProvider<br/>DemoProvider (labelled) or OpenAI-compatible"]
+        R["routes/<br/>projects · tasks · agents · artifacts<br/>approvals · evidence · workflow · runs<br/>executions · skills · conversations<br/>team · usage"]
+        D["domain/<br/>tasks · approvals · artifacts · evidence<br/>executions · runs · events"]
+        SK["skills/ + conversations/ + team/ + usage/<br/>registry · resolver · service<br/>board · handoffs · reporter · ledger · guard"]
+        RT["runtime/<br/>engine loop · tools · providers<br/>exec bridges: orca · devin · demo"]
+        DB[("node:sqlite<br/>migrations v1–v11")]
+        LLM["LLMProvider<br/>Demo or OpenAI-compatible"]
         R --> D
+        D --> SK
         D --> RT
-        RT --> WS
-        D --> WS
+        SK --> DB
         D --> DB
-        WS --> FS
         RT --> LLM
     end
-    SH["packages/shared<br/>types · status machine · findReadyTask · deriveNextAction"]
-    Server -.shared contract.-> SH
+    EX["External execution<br/>Orca CLI workers · Devin API v3"]
+    RT -.->|server-side bridge only| EX
+    SH["packages/shared<br/>types · status machine · next-action rules"]
+    Server -.contract.-> SH
     UI -.same rules.-> SH
     API --> R
 ```
-
-Agents never touch the filesystem or the DB directly — every effect goes
-through a typed tool call that `agent.capabilities` must allow.
 
 ### The approval gate — nothing marks itself done
 
@@ -128,138 +138,68 @@ stateDiagram-v2
     pending --> in_progress: deps completed + agent run starts
     in_progress --> review: run produced ≥1 artifact
     in_progress --> failed: error / timeout (max 3 retries)
-    in_progress --> blocked
     review --> completed: Approval "approved"
     review --> in_progress: rejected / changes_requested
     failed --> pending: retry
     blocked --> pending
     note right of review
       review → completed is REJECTED
-      unless it comes through
-      ApprovalManager.decide() —
-      there is no other path.
+      unless via ApprovalManager.decide()
     end note
 ```
 
-### The Dreamer workflow — one click, five gated stages
+### Execution delegation — same pipeline, three backends
 
 ```mermaid
 flowchart LR
-    subgraph kickoff["Start Dreamer workflow"]
-        A["Stage A<br/>Problem brief<br/><i>research/problem-brief.md</i>"]
-        B["Stage B<br/>Solution concept<br/><i>innovation/solution-concept.md</i>"]
-        C["Stage C<br/>Architecture<br/><i>architecture/solution-architecture.md</i>"]
-        D["Stage D<br/>MVP plan<br/><i>implementation/mvp-build-plan.md</i>"]
-        E["Stage E<br/>Jury review<br/><i>testing/jury-review.md</i>"]
-        A --> B --> C --> D --> E
-    end
+    T["Task (builder)"] --> DG["execution.delegate<br/>or Delegate button"]
+    DG --> CF{"billed backend?"}
+    CF -->|devin| CONF["Founder confirmation<br/>+ budget guard"]
+    CF -->|orca / demo| B["ExecutionBridge.dispatch"]
+    CONF --> B
+    B --> SES["execution_session<br/>dispatched → running →<br/>awaiting_collection"]
+    SES --> COL["collect → labelled artifact<br/>+ unverified evidence"]
+    COL --> REV["review → Founder decides"]
+    SES -.->|cancel| STOP["stop confirmed / abandoned<br/>recorded honestly"]
 ```
-
-Every stage depends on **all** its ancestors, so each downstream agent's
-run context inlines every upstream deliverable — the Critic reviews all
-four. Between stages sits the approval gate: `run-next` returns
-`NO_READY_TASK` until the current `review` is decided.
-
-### The Overview answers "what now" — one rule, shared with the server
-
-```mermaid
-flowchart TD
-    S["deriveNextAction(tasks, approvals, artifacts)<br/><i>packages/shared — same logic the UI runs</i>"]
-    S --> Q1{"pending approvals?"}
-    Q1 -->|yes| A1["Review decisions<br/>→ My Decisions"]
-    Q1 -->|no| Q2{"failed tasks?"}
-    Q2 -->|yes| A2["Inspect failures<br/>→ Tasks"]
-    Q2 -->|no| Q3{"no tasks yet?"}
-    Q3 -->|yes| A3["Start Dreamer workflow"]
-    Q3 -->|no| Q4{"findReadyTask()?<br/><i>same predicate run-next uses</i>"}
-    Q4 -->|yes| A4["Run next task"]
-    Q4 -->|no| Q5{"work in progress?"}
-    Q5 -->|yes| A5["View task board"]
-    Q5 -->|no| Q6{"all done +<br/>no readiness report?"}
-    Q6 -->|yes| A6["Check submission readiness"]
-    Q6 -->|no| A7["You are up to date"]
-```
-
-### Orchestrator-proposed plans — the agent plans, you decide
-
-```mermaid
-flowchart TD
-    X["POST /decompose {goal}"] --> L["Orchestrator proposes<br/>JSON task graph"]
-    L --> V{"runtime/plan.ts<br/>validates"}
-    V -->|"unknown agent · forward dep ·<br/>no criteria · >10 tasks"| BAD["BAD_PLAN 400<br/>zero side effects"]
-    V -->|valid| P["plan_proposal approval<br/>status: pending"]
-    P --> H{"Human Lead decides"}
-    H -->|approved| M["tasks materialize<br/>dep indices → real task IDs<br/><i>plan.executed</i> event"]
-    H -->|"rejected / changes_requested"| N["nothing created"]
-    H -->|decide later| P
-```
-
-A pending proposal for the same goal is idempotent — re-decomposing
-returns the existing approval instead of queueing a duplicate.
-
-### Reports and readiness — computed, never asserted
-
-```mermaid
-flowchart LR
-    DB[("live state:<br/>tasks · approvals<br/>artifacts · runs · evidence")]
-    PR["progress-report<br/>→ reports/progress-report.md"]
-    RR["readiness-report<br/>rubric → ready / needs_work / not_ready<br/>→ submission/*.md"]
-    DB --> PR
-    DB --> RR
-    PR -.->|"unverified evidence listed<br/>under honesty notes"| H["Human Lead"]
-    RR -.->|"fallback plan names every<br/>unverified demo_assertion"| H
-```
-
-Both reports are deterministic functions over the DB — every figure traces
-to a real record. They version artifacts instead of overwriting.
 
 ## Using it — the typical session
 
-0. **First launch** — the setup guide walks through it: checks the app
-   answers, shows whether a real AI provider is configured (Demo Mode is
-   labelled, not hidden), creates your project, then points you at the
-   Overview. Skip or revisit it anytime from the sidebar.
-1. **+ New project** (sidebar) — name + one-sentence goal. The workspace
-   skeleton and starter templates are seeded under
-   `data/workspaces/<projectId>/`.
-2. **Overview** — the card says *"Start Dreamer workflow"*; one click
-   creates all five stages. (Same button lives on **Tasks**.)
-3. **Run next task → My Decisions → Approve** — repeat per stage. The run
-   writes the stage's artifact; your approval completes it and unblocks
-   the next stage.
-4. **Tasks → More actions → Ask Orchestrator to make a plan** for anything
-   outside the five stages — the graph lands in My Decisions; approve to
-   materialize it.
-5. **Evidence** — record each pitch claim with its source; verify (source
-   required) or refute as you learn. Agent-recorded claims stay
-   `unverified` until you decide.
-6. **More actions → Create progress report** anytime — who's blocked,
-   what's unverified, all traced to real records.
-7. **Check submission readiness** (Overview card or More actions) before
-   submitting — rubric verdict + demo checklist with a fallback plan.
-8. **AI Team → Test provider connection** — once you've set `SHOS_LLM_*`,
-   confirm the real provider works before the team relies on it.
+0. **First launch** — the setup guide checks connectivity, provider, and
+   creates your project.
+1. **+ New project** — name + one-sentence goal; workspace skeleton is
+   seeded under `data/workspaces/<projectId>/`.
+2. **Overview / Tasks** — *Start Dreamer workflow* or *Run next task*;
+   approve each stage in **My Decisions**.
+3. **Chat** — open any agent from **AI Team → 💬** or `/chat/:agentId`;
+   convert a conversation into a task when it turns into real work.
+4. **Team Chat** — watch handoffs and ask the Reporter how things stand.
+5. **Studio** — delegate builder tasks, watch the session, collect the
+   result, run a verify command, inspect diffs — then decide.
+6. **Usage** — set a Devin-session cap or a per-agent token budget
+   before letting the team spend.
 
 ## Layout
 
 ```
 apps/
-  server/    @shos/server — Fastify REST API (port 3210), node:sqlite
-                            persistence, domain services, workspace boundary
-    src/routes/           — projects · tasks · agents · artifacts ·
-                            approvals · evidence · workflow · provider · runs
+  server/    @shos/server — Fastify REST API (:3210), node:sqlite
+    src/routes/           — HTTP surface
     src/domain/           — business rules (no HTTP imports)
-    src/runtime/          — engine loop, tools, plan, prompts, providers/
+    src/runtime/          — engine, tools, providers, exec/ bridges
+    src/skills/           — skill registry + resolver
+    src/conversations/    — agent chat service + context builder
+    src/team/             — board, handoffs, read-only reporter
+    src/usage/            — append-only ledger + budget guard
     src/workspace/        — the only filesystem boundary
-  web/       @shos/web    — React SPA command center (Vite, port 5173)
+  web/       @shos/web    — React SPA (:5173)
 packages/
-  shared/    @shos/shared — types + pure task status machine + the shared
-                            ready-task / next-action rules, consumed by
-                            both server and web
+  shared/    @shos/shared — types + pure rules consumed by both ends
+skills/                   — versioned skill packs (agents/ + shared/)
 data/
-  shos.db                 — SQLite database (created on first run)
+  solo-hackathon.db       — SQLite database (created on first run)
   workspaces/<projectId>/ — per-project shared workspace files
-docs/                     — audit, architecture, milestones, decisions, plans
+docs/                     — blueprint, architecture, milestones, decisions
 ```
 
 ## Run
@@ -270,36 +210,43 @@ npm run dev:server   # API on http://127.0.0.1:3210
 npm run dev:web      # UI on http://localhost:5173 (proxies /api)
 ```
 
-Real LLM: set `SHOS_LLM_BASE_URL` (e.g. `https://api.openai.com/v1`),
-`SHOS_LLM_API_KEY`, `SHOS_LLM_MODEL` before `dev:server`. Unset → Demo Mode.
+Environment (all `SHOS_*`, see `apps/server/src/config.ts`):
+- `SHOS_LLM_BASE_URL / SHOS_LLM_API_KEY / SHOS_LLM_MODEL` — real provider
+  (unset → Demo Mode).
+- `SHOS_EXEC_BACKEND` — `demo` (default) | `orca` | `devin` | `disabled`.
+- `SHOS_EXEC_ORCA_BIN / _AGENT / _REPO` — Orca worker settings.
+- `SHOS_EXEC_DEVIN_API_KEY / _ORG_ID / _BASE_URL / _MAX_ACU` — Devin v3.
+- `SHOS_VERIFY_CMDS` — comma-separated verify allowlist.
+- `SHOS_SEARCH_PROVIDER=brave` + `SHOS_SEARCH_API_KEY` — real web research.
+- `SHOS_SKILLS_DIR` — skill pack location (default `./skills`).
 
 ## Verify
 
 ```bash
-npm test           # shared + server test suites (76 tests)
+npm test           # 130 tests: shared + server + web
 npm run typecheck  # tsc across all packages
 npm run build      # production build of the web app
 ```
 
 ## Design docs
 
-- `docs/DREAMER_UPGRADE_PLAN.md` — Dreamer operating-team spec (roster,
-  stages, invariants)
-- `docs/UX_V1_PLAN.md` — interface intent, non-goals, manual QA checklist
-- `docs/audit.md` — Phase A repository audit (Academy pattern mapping)
-- `docs/architecture.md` — domain model, state machine, security boundaries
-- `docs/milestones.md` — M1–M8 plan with definitions of done
-- `docs/decisions.md` — decisions awaiting Human Lead sign-off
+- `docs/BLUEPRINT_V1.md` — the V1 product blueprint (all phases done)
+- `docs/DREAMER_UPGRADE_PLAN.md` — Dreamer operating-team spec
+- `docs/architecture.md` — domain model, state machine, boundaries
+- `docs/milestones.md` — milestone plan with definitions of done
+- `docs/decisions.md` — decisions awaiting Founder sign-off
+- `STATUS.md` — current state + how to resume
 
 ## Principles enforced in code
 
-- Never fake a result: task completion is gated behind a human approval,
-  artifacts are real files, and Demo Mode output is always labelled
-  synthetic.
-- Every mutation appends to the event log — the audit trail is not optional.
-- All workspace I/O goes through `WorkspaceManager`; every path resolves
-  inside `data/workspaces/<projectId>/` and escapes are rejected.
-- Agents have no shell, eval, or exec tool — only an allowlist of typed
-  tools gated by `agent.capabilities`.
-- Reports are computed from real state; every claim traces to an evidence
-  record or is explicitly labelled `unknown`.
+- Never fake a result: completion is approval-gated, artifacts are real
+  files, Demo Mode output is always labelled.
+- Every mutation appends to the event log — audit trail is not optional.
+- Agents have no shell — only capability-gated typed tools; skills can
+  suggest but never grant permissions.
+- Billing is opt-in twice: credentials live server-side, and a billed
+  session needs an explicit confirmation plus passing the budget guard.
+- Usage is honest: estimates and unavailable metrics are labelled and
+  never presented as actual consumption.
+- Reports are computed from real state; every claim traces to evidence
+  or is explicitly labelled `unknown`.

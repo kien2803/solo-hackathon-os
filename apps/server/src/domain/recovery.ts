@@ -21,9 +21,17 @@ const ACTIVE = "'dispatched','running','awaiting_collection'";
 export function reconcileOnBoot(db: DatabaseSync, events: EventLog): {
   runsFailed: number; agentsFreed: number; sessionsPending: number;
 } {
-  const staleRuns = db.prepare(
-    "SELECT id, project_id, task_id FROM agent_runs WHERE status = 'running'",
-  ).all() as { id: string; project_id: string; task_id: string }[];
+  // Runs driven by an external session are NOT lies — the worker may still
+  // be alive in the backend. Only in-process runs (no session link, or a
+  // link to a session that is itself no longer active) are declared dead;
+  // linked-active runs are re-attached by runner.resumeDetached().
+  const staleRuns = db.prepare(`
+    SELECT r.id, r.project_id, r.task_id FROM agent_runs r
+    WHERE r.status = 'running'
+      AND (r.execution_session_id IS NULL
+        OR r.execution_session_id NOT IN (
+          SELECT id FROM execution_sessions WHERE status IN (${ACTIVE})))
+  `).all() as { id: string; project_id: string; task_id: string }[];
 
   let agentsFreed = 0;
   db.exec('BEGIN');
@@ -32,6 +40,9 @@ export function reconcileOnBoot(db: DatabaseSync, events: EventLog): {
       UPDATE agent_runs SET status = 'failed', finished_at = ?,
         error = 'interrupted by server restart'
       WHERE status = 'running'
+        AND (execution_session_id IS NULL
+          OR execution_session_id NOT IN (
+            SELECT id FROM execution_sessions WHERE status IN (${ACTIVE})))
     `).run(now());
     agentsFreed = Number(db.prepare(`
       UPDATE agents SET status = 'idle', current_task_id = NULL

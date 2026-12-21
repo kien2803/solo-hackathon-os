@@ -142,6 +142,10 @@ describe('devin lifecycle e2e (fake billed bridge)', () => {
   it('confirm → dispatch → message → cancel records stopped + ACU', async () => {
     const bridge = await withDevin();
     const p = await project();
+    // Devin sessions must be bound to a registered git_remote repo.
+    await call('POST', `/api/projects/${p.id}/repositories`, {
+      name: 'app', kind: 'git_remote', locator: 'acme/app',
+    });
     const t = await task(p.id);
     const s = (await call('POST', `/api/tasks/${t.id}/delegate`, { confirmed: true }))
       .body as ExecutionSession;

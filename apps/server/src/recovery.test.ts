@@ -43,7 +43,7 @@ class GatedProvider implements LLMProvider {
 
 const EXEC_DEVIN: ExecConfig = {
   backend: 'devin', orcaBin: 'orca', orcaAgent: 'codex', orcaRepo: '.',
-  dispatchTimeoutMs: 5000, pollTimeoutMs: 5000,
+  dispatchTimeoutMs: 5000, pollTimeoutMs: 5000, runTimeoutMs: 5000,
   verifyCommands: [], verifyTimeoutMs: 5000,
   devinApiKey: 'k', devinOrgId: 'o',
   devinBaseUrl: 'https://example.invalid', devinMaxAcu: null,
@@ -96,6 +96,13 @@ async function task(projectId: string, agent = 'builder') {
     title: 'T', assignedAgent: agent,
   })).body as { id: string };
 }
+// Devin sessions must be bound to a registered git_remote repo — the gate
+// rejects delegations without one.
+async function registerRepo(projectId: string) {
+  await call('POST', `/api/projects/${projectId}/repositories`, {
+    name: 'app', kind: 'git_remote', locator: 'acme/app',
+  });
+}
 
 describe('restart reconciliation', () => {
   it('fails stale running runs and frees working agents on boot', async () => {
@@ -103,7 +110,8 @@ describe('restart reconciliation', () => {
     await rebuild();
     const p = await project();
     const t = await task(p.id, 'research');
-    const run = (await call('POST', `/api/tasks/${t.id}/run`)).body as { id: string };
+    const run = (await call('POST', `/api/tasks/${t.id}/run`, { engine: 'llm' }))
+      .body as { id: string };
     // Wait until the run record is live and the loop is parked in the gate.
     await new Promise(r => setTimeout(r, 150));
     const agents = (await call('GET', '/api/agents')).body as { id: string; status: string }[];
@@ -129,6 +137,7 @@ describe('restart reconciliation', () => {
     bridge = new FakeDevinBridge();
     await rebuild();
     const p = await project();
+    await registerRepo(p.id);
     const t = await task(p.id);
     const s = (await call('POST', `/api/tasks/${t.id}/delegate`, { confirmed: true }))
       .body as ExecutionSession;
@@ -146,9 +155,9 @@ describe('agent concurrency', () => {
     const p = await project();
     const t1 = await task(p.id, 'research');
     const t2 = await task(p.id, 'research');
-    await call('POST', `/api/tasks/${t1.id}/run`);
+    await call('POST', `/api/tasks/${t1.id}/run`, { engine: 'llm' });
     await new Promise(r => setTimeout(r, 150)); // let the run park in the gate
-    const second = await call('POST', `/api/tasks/${t2.id}/run`);
+    const second = await call('POST', `/api/tasks/${t2.id}/run`, { engine: 'llm' });
     expect(second.status).toBe(409);
     expect(second.body.code).toBe('AGENT_BUSY');
     (provider as GatedProvider).releaseAll();
@@ -185,6 +194,7 @@ describe('idempotent collect', () => {
     bridge = new FakeDevinBridge();
     await rebuild();
     const p = await project();
+    await registerRepo(p.id);
     const t = await task(p.id);
     const s = (await call('POST', `/api/tasks/${t.id}/delegate`, { confirmed: true }))
       .body as ExecutionSession;
@@ -211,11 +221,12 @@ describe('run lifecycle after restart', () => {
     await rebuild();
     const p = await project();
     const t = await task(p.id, 'research');
-    await call('POST', `/api/tasks/${t.id}/run`);
+    await call('POST', `/api/tasks/${t.id}/run`, { engine: 'llm' });
     await new Promise(r => setTimeout(r, 150));
     provider = undefined;
     await rebuild(); // reconcile marks the run failed
-    const run2 = (await call('POST', `/api/tasks/${t.id}/run`)).body as { id: string };
+    const run2 = (await call('POST', `/api/tasks/${t.id}/run`, { engine: 'llm' }))
+      .body as { id: string };
     expect(run2.id).toBeTruthy();
     const finished = await waitForRun(app, run2.id);
     expect(['completed', 'failed']).toContain(finished.status);

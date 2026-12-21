@@ -128,6 +128,11 @@ export interface AgentRun {
   agentId: string;
   provider: string;
   demo: boolean;
+  /** Which engine drove this run — 'llm' (in-process reasoning loop) or
+   *  an execution backend name ('devin', 'demo', 'orca'). */
+  engine: string;
+  /** The execution session this run drives, when engine is a backend. */
+  executionSessionId: string | null;
   status: RunStatus;
   iterations: number;
   artifactsWritten: number;
@@ -366,7 +371,11 @@ export interface TeamMessage {
   kind: TeamMessageKind;
   actor: string;
   content: string;
-  refs: { handoffId?: string; taskId?: string; eventType?: string };
+  refs: {
+    handoffId?: string; taskId?: string; eventType?: string;
+    /** Backend-run settle notices link back to their run + session. */
+    runId?: string; sessionId?: string;
+  };
   createdAt: string;
 }
 
@@ -421,4 +430,23 @@ export interface BudgetPolicy {
   metric: 'total_tokens' | 'acus' | 'sessions' | 'cost';
   maxValue: number;
   createdAt: string;
+}
+
+// ── Per-agent Devin usage (Devin-agent-runtime) ─────────────────────────────
+// Internal ACU allocation per agent — distinct from the Devin account's
+// real quota, which the API does not expose (see GET /api/usage/devin).
+export interface AgentUsageSummary {
+  agentId: string;
+  agentName: string;
+  /** ACU allocated by Founder policy (scope 'agent', metric 'acus').
+   *  null = no agent-level budget set. */
+  allocatedAcu: number | null;
+  /** Provider-confirmed ACU consumption (metric_source 'actual'). */
+  usedAcu: number;
+  /** In-flight reservations held against this agent's budget. */
+  reservedAcu: number;
+  /** allocated - used - reserved; null when unallocated. */
+  remainingAcu: number | null;
+  activeSessions: number;
+  tasks: { completed: number; failed: number; running: number };
 }

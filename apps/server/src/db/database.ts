@@ -463,6 +463,18 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX idx_resv_session ON usage_reservations(execution_session_id);
     `,
   },
+  {
+    version: 15,
+    // Devin-agent-runtime: a run may be driven by an execution backend
+    // (a Devin session) rather than the in-process LLM loop. `engine`
+    // records which; `execution_session_id` links the run to the session
+    // row it drives so recovery and the UI can follow it.
+    sql: `
+      ALTER TABLE agent_runs ADD COLUMN engine TEXT NOT NULL DEFAULT 'llm';
+      ALTER TABLE agent_runs ADD COLUMN execution_session_id TEXT;
+      CREATE INDEX idx_runs_session ON agent_runs(execution_session_id);
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

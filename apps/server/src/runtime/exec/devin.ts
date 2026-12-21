@@ -96,17 +96,21 @@ export class DevinBridge implements ExecutionBridge {
 
   async dispatch(input: {
     sessionId: string; title: string; instructions: string; projectDir: string;
+    repoSlug?: string | null; tags?: string[]; acuLimit?: number | null;
   }): Promise<DispatchOutcome> {
     const { org } = this.requireCreds();
     const body: Record<string, unknown> = {
       prompt: input.instructions,
       title: input.title.slice(0, 120),
-      tags: ['base-solutions', `session:${input.sessionId}`],
+      tags: ['base-solutions', `session:${input.sessionId}`, ...(input.tags ?? [])],
     };
-    if (this.cfg.devinMaxAcu != null) body.max_acu_limit = this.cfg.devinMaxAcu;
-    // projectDir is a local path — meaningless to a cloud session. Devin
-    // targets repos via `repos` (host/repo names), which callers can't
-    // currently supply; the field stays unused rather than silently wrong.
+    // Per-session spend cap: the caller's effective limit (lowest
+    // applicable budget headroom) wins over the configured default.
+    const acuLimit = input.acuLimit ?? this.cfg.devinMaxAcu;
+    if (acuLimit != null) body.max_acu_limit = acuLimit;
+    // Verified v3 field: `repos` takes 'owner/repo' slugs — resolved from
+    // the project repository registry by delegate(), never a local path.
+    if (input.repoSlug) body.repos = [input.repoSlug];
     const created = await this.req<DevinSessionDoc>(
       'POST', `/v3/organizations/${encodeURIComponent(org)}/sessions`, body);
     if (!created.session_id) {

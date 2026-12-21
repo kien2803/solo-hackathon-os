@@ -122,6 +122,13 @@ async function createTask(projectId: string) {
   });
   return res.body as { id: string };
 }
+// Devin sessions must be bound to a registered git_remote repo — the
+// tests register one so delegations pass the repo gate.
+async function registerRepo(projectId: string) {
+  await call('POST', `/api/projects/${projectId}/repositories`, {
+    name: 'app', kind: 'git_remote', locator: 'acme/app',
+  });
+}
 async function usageOf(projectId: string) {
   const res = await call('GET', `/api/projects/${projectId}/usage`);
   return res.body as {
@@ -151,6 +158,7 @@ describe('devin session governance', () => {
   it('refuses a billed devin session without explicit confirmation', async () => {
     await rebuild(new FakeDevinBridge());
     const p = await createProject();
+    await registerRepo(p.id);
     const t = await createTask(p.id);
     const res = await call('POST', `/api/tasks/${t.id}/delegate`, {});
     expect(res.status).toBe(409);
@@ -160,6 +168,7 @@ describe('devin session governance', () => {
   it('dispatches with confirmed:true and records session + ACU on collect', async () => {
     await rebuild(new FakeDevinBridge());
     const p = await createProject();
+    await registerRepo(p.id);
     const t = await createTask(p.id);
     const res = await call('POST', `/api/tasks/${t.id}/delegate`, { confirmed: true });
     expect(res.status).toBe(201);
@@ -185,6 +194,7 @@ describe('devin session governance', () => {
     bridge.acus = null;
     await rebuild(bridge);
     const p = await createProject();
+    await registerRepo(p.id);
     const t = await createTask(p.id);
     const s = (await call('POST', `/api/tasks/${t.id}/delegate`, { confirmed: true }))
       .body as ExecutionSession;
@@ -200,6 +210,7 @@ describe('budget policies', () => {
   it('enforces max concurrent devin sessions', async () => {
     await rebuild(new FakeDevinBridge());
     const p = await createProject();
+    await registerRepo(p.id);
     const pol = await call('POST', '/api/usage/policies', {
       scope: 'devin_sessions', metric: 'sessions', maxValue: 1,
     });
@@ -321,7 +332,7 @@ describe('Phase 8 — path coverage', () => {
 describe('Phase 8 — Devin ACU reconciliation', () => {
   const EXEC_DEVIN: ExecConfig = {
     backend: 'devin', orcaBin: 'orca', orcaAgent: 'codex', orcaRepo: '.',
-    dispatchTimeoutMs: 5000, pollTimeoutMs: 5000,
+    dispatchTimeoutMs: 5000, pollTimeoutMs: 5000, runTimeoutMs: 5000,
     verifyCommands: [], verifyTimeoutMs: 5000,
     devinApiKey: 'k', devinOrgId: 'o',
     devinBaseUrl: 'https://example.invalid', devinMaxAcu: 4,
@@ -335,6 +346,7 @@ describe('Phase 8 — Devin ACU reconciliation', () => {
       undefined, { exec: EXEC_DEVIN, bridge });
     await app.ready();
     const p = await createProject();
+    await registerRepo(p.id);
     await call('POST', '/api/usage/policies', {
       scope: 'project', scopeId: p.id, metric: 'acus', maxValue: 7,
     });
@@ -365,6 +377,7 @@ describe('Phase 8 — Devin ACU reconciliation', () => {
       undefined, { exec: EXEC_DEVIN, bridge });
     await app.ready();
     const p = await createProject();
+    await registerRepo(p.id);
     const t = await createTask(p.id);
     const s = (await call('POST', `/api/tasks/${t.id}/delegate`, { confirmed: true }))
       .body as ExecutionSession;

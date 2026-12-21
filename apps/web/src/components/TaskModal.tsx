@@ -24,11 +24,16 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
   const [running, setRunning] = useState(false);
   const { executions } = useApp();
   const taskSessions = executions.filter(s => s.taskId === task?.id);
+  // Devin-agent-runtime: engine selection — 'auto' resolves project→global;
+  // 'llm' is the in-process loop; a backend name runs a real session.
+  const [engine, setEngine] = useState('auto');
+  const [execCfg, setExecCfg] = useState<Awaited<ReturnType<typeof api.execConfig>> | null>(null);
 
   useEffect(() => {
     if (task) {
       api.taskEvents(task.id).then(setHistory).catch(() => {});
       api.taskRuns(task.id).then(setRuns).catch(() => {});
+      api.execConfig().then(setExecCfg).catch(() => {});
     }
   }, [task?.id]);
 
@@ -63,7 +68,26 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
   const runAgent = async () => {
     setRunning(true); setErr('');
     try {
-      const accepted = await api.runTask(task!.id);
+      const chosen = engine === 'auto' ? undefined : engine;
+      const realBackend = chosen && chosen !== 'llm';
+      let confirmed = false;
+      if (realBackend) {
+        if (chosen === 'devin' && execCfg && !execCfg.devinConfigured) {
+          setErr('Devin backend selected but credentials are not configured on the server.');
+          setRunning(false);
+          return;
+        }
+        confirmed = window.confirm(
+          `Start a real '${chosen}' execution session for "${task!.title}"?` +
+          (chosen === 'devin'
+            ? (execCfg?.devinMaxAcu ? `\nACU cap: ${execCfg.devinMaxAcu}` : '\nNo ACU cap configured.')
+            : '\nThis dispatches a real coding worker on a registered repository.'));
+        if (!confirmed) { setRunning(false); return; }
+      }
+      const accepted = await api.runTask(task!.id, {
+        ...(chosen ? { engine: chosen } : {}),
+        ...(confirmed ? { confirmed: true } : {}),
+      });
       await pollRun(accepted.id);
       await refreshProject();
       setRuns(await api.taskRuns(task!.id));
@@ -155,9 +179,21 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
               </button>
             ))}
             {canRun && (
-              <button className="primary" disabled={running || busy} onClick={runAgent}>
-                {running ? 'Running…' : `▶ Run ${task.assignedAgent}`}
-              </button>
+              <>
+                <select value={engine} onChange={e => setEngine(e.target.value)}
+                  title="Run engine — auto resolves the project's backend; 'llm' is the in-process reasoning loop for light work.">
+                  <option value="auto">auto engine</option>
+                  <option value="llm">llm loop</option>
+                  {(execCfg?.backends ?? [])
+                    .filter(b => b.name !== 'disabled' && b.name !== 'demo')
+                    .map(b => (
+                      <option key={b.name} value={b.name}>{b.name} session</option>
+                    ))}
+                </select>
+                <button className="primary" disabled={running || busy} onClick={runAgent}>
+                  {running ? 'Running…' : `▶ Run ${task.assignedAgent}`}
+                </button>
+              </>
             )}
             {canEvaluate && (
               <button disabled={busy} onClick={evaluate}>Evaluate</button>
@@ -220,6 +256,7 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
                 <div className="tl-item" key={r.id}>
                   <span className={`badge ${r.status === 'completed' ? 'completed' : 'failed'}`}>{r.status}</span>
                   {' '}<span className="mono dim">{r.provider}{r.demo ? ' · DEMO' : ''}</span>
+                  {' '}<span className="badge">{r.engine}</span>
                   {' '}— {r.artifactsWritten} artifact(s), {r.iterations} iteration(s)
                   {r.summary && <div style={{ fontSize: 12, marginTop: 4 }}>{r.summary.slice(0, 300)}</div>}
                   {r.error && <div className="error-banner" style={{ fontSize: 12, marginTop: 4 }}>{r.error}</div>}

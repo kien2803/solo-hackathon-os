@@ -64,7 +64,7 @@ export interface Services {
 const DEFAULT_EXEC: ExecConfig = {
   backend: 'demo', // tests/dev default to the honest simulator; prod sets SHOS_EXEC_BACKEND
   orcaBin: 'orca', orcaAgent: 'codex', orcaRepo: repoRoot,
-  dispatchTimeoutMs: 120_000, pollTimeoutMs: 15_000,
+  dispatchTimeoutMs: 120_000, pollTimeoutMs: 15_000, runTimeoutMs: 30 * 60_000,
   verifyCommands: ['npm test', 'npm run typecheck', 'npm run build',
     'git status --porcelain', 'git diff --stat'],
   verifyTimeoutMs: 300_000,
@@ -143,9 +143,14 @@ export function buildServices(
     { events, agents, tasks, artifacts, approvals, executions, handoffs, usage, budget },
     resolvedProvider);
   const runner = new AgentRunner(
-    { agents, projects, tasks, artifacts, evidence, executions, runs, workspace, research, skills: skillResolver, handoffs, usage, budget },
+    { agents, projects, tasks, artifacts, evidence, executions, runs, workspace, research, skills: skillResolver, handoffs, board, usage, budget,
+      exec: { backend: execCfg.backend, pollTimeoutMs: execCfg.pollTimeoutMs, runTimeoutMs: execCfg.runTimeoutMs } },
     resolvedProvider,
   );
+  // Devin-agent-runtime: runs linked to sessions that outlived a restart
+  // re-attach here — the worker lives externally, the driver just resumes
+  // polling/collecting on its own session.
+  runner.resumeDetached();
   const conversations = new ConversationService(
     db, events, agents, projects, tasks, artifacts, skillResolver, resolvedProvider,
     usage, budget,

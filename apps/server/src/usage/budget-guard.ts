@@ -69,10 +69,20 @@ export class BudgetGuard {
   }
 
   /**
-   * Check a pending Devin session. Devin sessions are billed in ACU, so the
-   * guard applies both ACU budgets and the max-concurrent-session policy.
+   * Check a pending Devin session against every applicable budget tier —
+   * Devin sessions are billed in ACU, and all agents share one account.
+   * Tiers, each counting actual spend + in-flight reservations:
+   *   - global ACU:    scope 'project', scopeId '' — one account, all projects
+   *   - project ACU:   scope 'project', scopeId <pid>
+   *   - agent ACU:     scope 'agent',   scopeId <aid>
+   *   - concurrency:   scope 'devin_sessions' — max live sessions
+   * Returns the remaining ACU headroom (lowest applicable tier) so the
+   * caller can clamp the session's max_acu_limit — an execution must not
+   * exceed the lowest limit that applies to it. null = no ACU policy.
    */
-  checkDevinSession(input: { projectId: string; acuLimit?: number }): void {
+  checkDevinSpend(input: {
+    projectId: string; agentId: string; acuLimit?: number;
+  }): { acuCap: number | null } {
     // Max concurrent billed sessions — counts live rows in
     // execution_sessions, not the ledger (the ledger records completed spend).
     const sessionPolicies = this.policiesFor('devin_sessions');
@@ -89,28 +99,40 @@ export class BudgetGuard {
       }
     }
 
-    // ACU budget — project-scoped (and unscoped) actual consumption vs
-    // the request's cap.
-    for (const p of [
-      ...this.policiesFor('project', input.projectId),
-      ...this.policiesFor('project', ''),
-    ]) {
-      if (p.metric !== 'acus') continue;
-      const used = this.ledger.sum({
-        projectId: input.projectId,
-        kind: 'devin_acu',
-      });
-      // Phase 8: dispatched-but-unsettled sessions hold their acuLimit as
-      // a reservation — concurrent delegations can't overshoot the cap.
-      const held = this.ledger.reservedSum({
-        projectId: input.projectId, kind: 'devin_acu',
-      });
-      const projected = used.units + held.units + (input.acuLimit ?? 0);
-      if (projected > p.maxValue) {
-        throw new DomainError('BUDGET_EXCEEDED',
-          `project ACU budget ${used.units} used + ${held.units} in-flight` +
-          ` + ${input.acuLimit ?? 0} requested/${p.maxValue}`, 429);
+    const upcoming = input.acuLimit ?? 0;
+    let headroom: number | null = null;
+
+    // Each tier: [policies, used-filter, label]. The global tier's used
+    // sum is deliberately unfiltered — one Devin account funds everyone.
+    const tiers: { policies: BudgetPolicy[]; filter: Record<string, string>; label: string }[] = [
+      {
+        policies: this.policiesFor('project', '').filter(p => p.metric === 'acus'),
+        filter: {}, label: 'global',
+      },
+      {
+        policies: this.policiesFor('project', input.projectId).filter(p => p.metric === 'acus'),
+        filter: { projectId: input.projectId }, label: `project '${input.projectId}'`,
+      },
+      {
+        policies: this.policiesFor('agent', input.agentId).filter(p => p.metric === 'acus'),
+        filter: { agentId: input.agentId }, label: `agent '${input.agentId}'`,
+      },
+    ];
+    for (const tier of tiers) {
+      for (const p of tier.policies) {
+        const used = this.ledger.sum({ ...tier.filter, kind: 'devin_acu' });
+        const held = this.ledger.reservedSum({ ...tier.filter, kind: 'devin_acu' });
+        const remaining = p.maxValue - used.units - held.units;
+        // remaining <= 0 blocks even an uncapped session — with zero
+        // headroom ANY ACU the session consumes exceeds the budget.
+        if (remaining <= 0 || remaining < upcoming) {
+          throw new DomainError('BUDGET_EXCEEDED',
+            `${tier.label} ACU budget ${used.units} used + ${held.units} in-flight` +
+            ` + ${upcoming} requested/${p.maxValue}`, 429);
+        }
+        headroom = headroom == null ? remaining : Math.min(headroom, remaining);
       }
     }
+    return { acuCap: headroom };
   }
 }

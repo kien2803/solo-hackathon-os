@@ -119,7 +119,7 @@ function fakeBridge(name: string, isDemo = false):
 
 const EXEC_CFG: ExecConfig = {
   backend: 'demo', orcaBin: 'orca', orcaAgent: 'codex', orcaRepo: '.',
-  dispatchTimeoutMs: 5000, pollTimeoutMs: 5000,
+  dispatchTimeoutMs: 5000, pollTimeoutMs: 5000, runTimeoutMs: 5000,
   verifyCommands: ['npm test'], verifyTimeoutMs: 5000,
   devinApiKey: 'k', devinOrgId: 'o', devinBaseUrl: 'https://api.devin.ai',
   devinMaxAcu: null,
@@ -159,6 +159,12 @@ async function task(projectId: string): Promise<{ id: string }> {
   return (await call('POST', `/api/projects/${projectId}/tasks`, {
     title: 'Build slice', assignedAgent: 'builder',
   })).body;
+}
+// Devin sessions must be bound to a registered git_remote repo.
+async function gitRepo(projectId: string): Promise<void> {
+  await call('POST', `/api/projects/${projectId}/repositories`, {
+    name: 'app', kind: 'git_remote', locator: 'acme/app',
+  });
 }
 
 describe('repository registry', () => {
@@ -241,6 +247,7 @@ describe('execution gate — real backends need confirmation', () => {
 describe('execution routing', () => {
   it('project execBackend override routes delegation', async () => {
     const p = await project();
+    await gitRepo(p.id);
     await call('PATCH', `/api/projects/${p.id}`, { execBackend: 'devin' });
     const t = await task(p.id);
     const res = await call('POST', `/api/tasks/${t.id}/delegate`, { confirmed: true });
@@ -258,6 +265,7 @@ describe('execution routing', () => {
 
   it('session keeps its own backend after config/backend changes', async () => {
     const p = await project();
+    await gitRepo(p.id);
     const t = await task(p.id);
     const res = await call('POST', `/api/tasks/${t.id}/delegate`, { backend: 'devin', confirmed: true });
     const s = res.body as ExecutionSession;

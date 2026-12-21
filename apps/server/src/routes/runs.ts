@@ -3,9 +3,16 @@ import { DomainError } from '../domain/errors.js';
 import type { Services } from '../services.js';
 
 export function registerRunRoutes(app: FastifyInstance, s: Services): void {
+  // Devin-agent-runtime: `engine` selects the run engine ('llm' = the
+  // in-process reasoning loop for light workloads; a backend name = a real
+  // external execution session — Devin when configured). Real backends
+  // still need `confirmed: true`; the delegate gate enforces it.
   app.post('/api/tasks/:id/run', async (req, reply) => {
+    const b = (req.body ?? {}) as { engine?: string; confirmed?: boolean; repoId?: string };
     reply.code(202);
-    return s.runner.runTask((req.params as { id: string }).id);
+    return s.runner.runTask((req.params as { id: string }).id, 'human', {
+      engine: b.engine, confirmed: b.confirmed, repoId: b.repoId,
+    });
   });
 
   app.get('/api/tasks/:id/runs', async req =>

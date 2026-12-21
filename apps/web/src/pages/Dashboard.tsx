@@ -68,10 +68,23 @@ export default function Dashboard() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [provider, setProvider] = useState<ProviderInfo | null>(null);
+  // Devin-agent-runtime: repo registry + project backend live here so the
+  // Founder can wire real execution without touching env vars.
+  const [repos, setRepos] = useState<import('@shos/shared').ProjectRepository[]>([]);
+  const [execCfg, setExecCfg] = useState<Awaited<ReturnType<typeof api.execConfig>> | null>(null);
+  const [repoForm, setRepoForm] = useState({ name: '', kind: 'git_remote' as 'local_path' | 'git_remote', locator: '' });
+  const [setupErr, setSetupErr] = useState('');
+
+  const loadSetup = () => {
+    if (!currentProjectId) return;
+    api.listRepositories(currentProjectId).then(setRepos).catch(() => {});
+    api.execConfig().then(setExecCfg).catch(() => {});
+  };
 
   useEffect(() => {
     api.providerInfo().then(setProvider).catch(() => {});
-  }, []);
+    loadSetup();
+  }, [currentProjectId]);
   const project = projects.find(p => p.id === currentProjectId);
 
   const stats = useMemo(() => {
@@ -225,6 +238,63 @@ export default function Dashboard() {
           {stats.failed > 0 && (
             <div className="attention-note"><b>{stats.failed} failed task(s)</b><span>Inspect the error and escalate to the Debugger from the task details.</span><Link to="/tasks">Open tasks →</Link></div>
           )}
+        </div>
+      </div>
+
+      <div className="card mt">
+        <div className="section-heading">
+          <div><div className="eyebrow">EXECUTION SETUP</div><h2>Backend &amp; repositories</h2></div>
+          <span className={`badge ${execCfg?.devinConfigured ? 'completed' : 'pending'}`}>
+            {execCfg ? (execCfg.devinConfigured ? 'devin connected' : 'devin not configured') : '…'}
+          </span>
+        </div>
+        <div className="toolbar">
+          <label className="dim">project backend</label>
+          <select value={project.execBackend || ''} onChange={async e => {
+            try {
+              await api.updateProject(project.id, { execBackend: e.target.value });
+              await refreshProject(); setSetupErr('');
+            } catch (err) { setSetupErr((err as Error).message); }
+          }}>
+            <option value="">server default ({execCfg?.backend ?? '…'})</option>
+            {(execCfg?.backends ?? []).map(b => (
+              <option key={b.name} value={b.name}>{b.name}{b.demo ? ' (demo)' : ''}</option>
+            ))}
+          </select>
+        </div>
+        {setupErr && <div className="error-banner">{setupErr}</div>}
+        {repos.map(r => (
+          <div className="row-line" key={r.id}>
+            <span className="badge">{r.kind}</span>
+            <span className="mono grow">{r.name} → {r.locator}</span>
+            {r.isDefault && <span className="badge completed">default</span>}
+          </div>
+        ))}
+        {repos.length === 0 && (
+          <div className="dim">No repositories registered — Devin sessions need a
+            <b> git_remote</b> repo (owner/repo) to work on.</div>
+        )}
+        <div className="toolbar" style={{ marginTop: 6 }}>
+          <input placeholder="name" value={repoForm.name} style={{ width: 100 }}
+            onChange={e => setRepoForm({ ...repoForm, name: e.target.value })} />
+          <select value={repoForm.kind}
+            onChange={e => setRepoForm({ ...repoForm, kind: e.target.value as 'local_path' | 'git_remote' })}>
+            <option value="git_remote">git_remote</option>
+            <option value="local_path">local_path</option>
+          </select>
+          <input placeholder={repoForm.kind === 'git_remote' ? 'owner/repo' : '/abs/path'}
+            value={repoForm.locator} style={{ flex: 1 }}
+            onChange={e => setRepoForm({ ...repoForm, locator: e.target.value })} />
+          <button className="ghost" disabled={!repoForm.name.trim() || !repoForm.locator.trim()}
+            onClick={async () => {
+              try {
+                await api.registerRepository(project.id, {
+                  name: repoForm.name.trim(), kind: repoForm.kind, locator: repoForm.locator.trim(),
+                });
+                setRepoForm({ name: '', kind: 'git_remote', locator: '' });
+                setSetupErr(''); loadSetup();
+              } catch (err) { setSetupErr((err as Error).message); }
+            }}>register</button>
         </div>
       </div>
 

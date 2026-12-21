@@ -13,6 +13,7 @@ import type { WorkspaceManager } from '../workspace/workspace.js';
 import type { ResearchProvider } from './research.js';
 import type { SkillResolver } from '../skills/resolver.js';
 import type { HandoffService } from '../team/handoffs.js';
+import type { TeamBoard } from '../team/board.js';
 import type { UsageLedger } from '../usage/ledger.js';
 import type { BudgetGuard } from '../usage/budget-guard.js';
 import { meteredGenerate } from '../usage/metered.js';
@@ -35,10 +36,17 @@ export interface RunnerDeps {
   research: ResearchProvider;
   skills: SkillResolver;
   handoffs: HandoffService;
+  /** Devin-agent-runtime: the team room — backend-run settle messages are
+   *  posted in founder language (ACU used / budget left). */
+  board?: TeamBoard;
   /** Phase 4: optional usage ledger — LLM calls are recorded when set. */
   usage?: UsageLedger;
   /** Phase 4: optional budget guard — checked before each LLM call. */
   budget?: BudgetGuard;
+  /** Devin-agent-runtime: exec defaults for backend-driven runs —
+   *  the default backend resolves the run engine, timeouts bound the
+   *  session poll loop. */
+  exec?: { backend: string; pollTimeoutMs: number; runTimeoutMs: number };
 }
 
 // Every execution is bounded — no unbounded agent loops.
@@ -50,8 +58,12 @@ interface PreparedRun {
   task: AgentTask;
   agent: Agent;
   run: AgentRun;
+  engine: string;
   messages: ChatMessage[];
   tools: ToolDefinition[];
+  /** Session prompt for backend engines — skill instructions + task
+   *  context carry the agent's identity into the external worker. */
+  backendInstructions?: string;
   relatedArtifacts: number;
 }
 
@@ -75,7 +87,9 @@ export class AgentRunner {
     private provider: LLMProvider,
   ) {}
 
-  async runTask(taskId: string, actor = 'human'): Promise<AgentRun> {
+  async runTask(taskId: string, actor = 'human',
+    opts: { engine?: string; confirmed?: boolean; repoId?: string } = {},
+  ): Promise<AgentRun> {
     if (this.active.has(taskId)) {
       throw new DomainError('RUN_ACTIVE', 'a run is already in progress for this task', 409);
     }
@@ -89,14 +103,16 @@ export class AgentRunner {
 
     let prepared: PreparedRun;
     try {
-      prepared = await this.prepare(taskId, actor);
+      const task = this.services.tasks.get(taskId);
+      const engine = this.resolveEngine(task.projectId, opts.engine);
+      prepared = await this.prepare(taskId, actor, engine);
     } catch (e) {
       this.active.delete(taskId);
       this.activeAgents.delete(agentId);
       throw e;
     }
 
-    const done = this.drive(prepared)
+    const done = (prepared.engine === 'llm' ? this.drive(prepared) : this.driveBackend(prepared, opts))
       .catch(err => {
         // drive() finishes the run record itself; this catch guards against
         // the unexpected (never leave the task looking active).
@@ -111,6 +127,60 @@ export class AgentRunner {
     return prepared.run;
   }
 
+  /**
+   * Which engine drives a run: explicit request → project exec backend →
+   * global default. 'devin' (or any registered backend) drives an external
+   * execution session; 'llm' is the in-process reasoning loop for light
+   * workloads. Never silently substitutes — a requested engine that isn't
+   * available fails loudly.
+   */
+  private resolveEngine(projectId: string, explicit?: string): string {
+    if (explicit) {
+      if (explicit !== 'llm' && !this.services.executions.hasBackend(explicit)) {
+        throw new DomainError('BAD_INPUT', `unknown run engine '${explicit}'`, 400);
+      }
+      return explicit;
+    }
+    const backend = this.services.projects.execBackendOf(projectId)
+      || this.services.executions.defaultBackendName();
+    // Only REAL backends auto-promote to the run engine — 'demo'/'disabled'
+    // keep the LLM loop, so Demo Mode stays the honestly-labelled
+    // demo-provider simulation (the demo bridge is for delegate flows).
+    // A project/global backend that isn't registered falls back to 'llm'
+    // rather than 500-ing every run — the delegate path still reports
+    // BACKEND_NOT_CONFIGURED when that backend is invoked directly.
+    if (backend === 'demo' || backend === 'disabled' || !backend) return 'llm';
+    return this.services.executions.hasBackend(backend) ? backend : 'llm';
+  }
+
+  /** Re-attach drivers for runs whose execution session outlived a restart —
+   *  called once by services.ts after wiring. The session lives externally;
+   *  the run just resumes polling/collecting. */
+  resumeDetached(): void {
+    for (const run of this.services.runs.listRunningLinked()) {
+      const task = this.services.tasks.get(run.taskId);
+      const agent = this.services.agents.get(run.agentId);
+      if (this.active.has(task.id) || this.activeAgents.has(agent.id)) continue;
+      this.active.add(task.id);
+      this.activeAgents.add(agent.id);
+      const prepared: PreparedRun = {
+        task, agent, run, engine: run.engine,
+        messages: [], tools: [], relatedArtifacts: 0,
+      };
+      const trace: { run: AgentRun; steps: TraceStep[] } = { run, steps: [] };
+      const step = (kind: TraceStep['kind'], detail: Record<string, unknown>) =>
+        trace.steps.push({ at: now(), kind, detail });
+      const done = this.driveSession(prepared, run.executionSessionId!, trace, step)
+        .catch(err => console.error('[agent-runner] detached run loop failed:', err))
+        .finally(() => {
+          this.active.delete(task.id);
+          this.activeAgents.delete(agent.id);
+          this.pending.delete(run.id);
+        });
+      this.pending.set(run.id, done.then(() => undefined));
+    }
+  }
+
   /** Test/diagnostic helper — resolves once the loop finished. */
   async waitForRun(runId: string): Promise<AgentRun> {
     await this.pending.get(runId);
@@ -122,7 +192,7 @@ export class AgentRunner {
   }
 
   // ── prepare: all prechecks + run record, synchronous path ──────────────
-  private async prepare(taskId: string, actor: string): Promise<PreparedRun> {
+  private async prepare(taskId: string, actor: string, engine: string): Promise<PreparedRun> {
     const s = this.services;
     const task = s.tasks.get(taskId);
     const agentId = task.assignedAgent;
@@ -156,26 +226,64 @@ export class AgentRunner {
       );
     }
 
+    // The run record honestly labels its engine: 'llm' = in-process
+    // reasoning loop; a backend name = an external execution session.
     const run = s.runs.start({
       projectId: task.projectId, taskId, agentId,
-      provider: this.provider.name, demo: this.provider.isDemo,
+      provider: engine === 'llm' ? this.provider.name : engine,
+      demo: engine === 'llm' ? this.provider.isDemo : engine === 'demo',
+      engine,
     });
     // Skill resolution (Phase 1): the run's prompt and tool list come from
     // the agent's assigned skill packs — effective tools = suggested ∩
     // capabilities. Resolver warnings are recorded, never silently granted.
     const resolved = s.skills.resolve(agent);
+    const engineLabel = engine === 'llm'
+      ? `${this.provider.name}${this.provider.isDemo ? ' — DEMO' : ''}`
+      : `${engine} execution${engine === 'demo' ? ' — DEMO' : ''}`;
     s.runs.noteEvent(task.projectId, 'agent.run_started', `agent:${agentId}`,
-      `${agent.name} started on "${task.title}" (${this.provider.name}${this.provider.isDemo ? ' — DEMO' : ''})`,
-      taskId, { runId: run.id, skills: resolved.skillIds, skillWarnings: resolved.warnings });
+      `${agent.name} started on "${task.title}" (${engineLabel})`,
+      taskId, { runId: run.id, engine, skills: resolved.skillIds, skillWarnings: resolved.warnings });
 
     const tools = toolDefinitionsByName(resolved.toolNames);
     const ctx = buildRunContext(s, task, agent);
     ctx.availableTools = tools.map(t => t.name);
-    const messages: ChatMessage[] = [
-      { role: 'system', content: resolved.instructions },
-      { role: 'user', content: JSON.stringify({ context: ctx }) },
-    ];
-    return { task, agent, run, messages, tools, relatedArtifacts: ctx.relatedArtifacts.length };
+    if (engine === 'llm') {
+      const messages: ChatMessage[] = [
+        { role: 'system', content: resolved.instructions },
+        { role: 'user', content: JSON.stringify({ context: ctx }) },
+      ];
+      return { task, agent, run, engine, messages, tools, relatedArtifacts: ctx.relatedArtifacts.length };
+    }
+    // Backend engine — the agent's identity (role, skill instructions,
+    // task + project context) travels into the external session's prompt.
+    // Agents are not interchangeable personas: each session is seeded
+    // with this agent's own pack.
+    const backendInstructions = [
+      resolved.instructions,
+      '',
+      '---',
+      '',
+      `You are ${agent.name} — ${agent.role} — acting as agent '${agent.id}' of the Solo Hackathon OS team, working through a ${engine} execution session.`,
+      'Do real work on the bound repository and report concrete results.',
+      '',
+      '## Task',
+      task.title,
+      '',
+      task.description,
+      '',
+      '## Acceptance criteria',
+      ...(task.acceptanceCriteria.length ? task.acceptanceCriteria.map(c => `- ${c}`) : ['- (none declared)']),
+      '',
+      '## Context',
+      '```json',
+      JSON.stringify(ctx, null, 2).slice(0, 24_000),
+      '```',
+    ].join('\n');
+    return {
+      task, agent, run, engine, messages: [], tools: [],
+      backendInstructions, relatedArtifacts: ctx.relatedArtifacts.length,
+    };
   }
 
   // ── drive: the bounded loop + all bookkeeping ───────────────────────────
@@ -253,6 +361,105 @@ export class AgentRunner {
     }
 
     const tracePath = s.runs.writeTrace(run, trace);
+    return this.finalize(prepared, trace, {
+      status, iterations, artifactsWritten, summary, error, tracePath,
+    });
+  }
+
+  // ── backend-driven run (devin-agent-runtime) ────────────────────────────
+  // A real execution task: delegate → poll the external session → collect →
+  // the same review gate every engine answers to. The agent's identity and
+  // skill context were already baked into the session prompt in prepare().
+  private async driveBackend(
+    prepared: PreparedRun,
+    opts: { confirmed?: boolean; repoId?: string },
+  ): Promise<AgentRun> {
+    const s = this.services;
+    const { task, agent, run } = prepared;
+    const trace: { run: AgentRun; steps: TraceStep[] } = { run, steps: [] };
+    const step = (kind: TraceStep['kind'], detail: Record<string, unknown>) =>
+      trace.steps.push({ at: now(), kind, detail });
+    step('tool_call', { tool: 'execution.delegate', backend: prepared.engine });
+    let session;
+    try {
+      session = await s.executions.delegate({
+        projectId: task.projectId, taskId: task.id, agentId: agent.id,
+        instructions: prepared.backendInstructions ?? `${task.title}\n\n${task.description}`,
+        repoId: opts.repoId, backend: prepared.engine,
+        confirmed: opts.confirmed ?? false,
+      }, `agent:${agent.id}`);
+    } catch (e) {
+      // Dispatch refused or failed — an honest failure. NEVER silently
+      // falls back to the LLM or demo engine.
+      step('error', { reason: 'dispatch_failed', message: (e as Error).message });
+      const tracePath = s.runs.writeTrace(run, trace);
+      return this.finalize(prepared, trace, {
+        status: 'failed', iterations: 1, artifactsWritten: 0,
+        summary: '', error: (e as Error).message, tracePath,
+      });
+    }
+    s.runs.linkSession(run.id, session.id);
+    step('tool_result', { tool: 'execution.delegate', sessionId: session.id });
+    return this.driveSession(prepared, session.id, trace, step);
+  }
+
+  /** Poll a dispatched session to terminal, collect it, finish the run. */
+  private async driveSession(
+    prepared: PreparedRun, sessionId: string,
+    trace: { run: AgentRun; steps: TraceStep[] },
+    step: (kind: TraceStep['kind'], detail: Record<string, unknown>) => void,
+  ): Promise<AgentRun> {
+    const s = this.services;
+    const { task, run } = prepared;
+    const pollMs = Math.min(s.exec?.pollTimeoutMs ?? 15_000, 5_000);
+    const deadline = Date.now() + (s.exec?.runTimeoutMs ?? 30 * 60_000);
+    let status: AgentRun['status'] = 'completed';
+    let summary = ''; let error = ''; let artifactsWritten = 0;
+    let session = s.executions.get(sessionId);
+    while (session.status === 'dispatched' || session.status === 'running') {
+      if (Date.now() > deadline) {
+        status = 'timeout';
+        error = `backend session did not settle inside the run timeout — ` +
+          `the session itself is still '${session.status}' and can be collected manually`;
+        step('error', { reason: 'session_timeout', sessionId });
+        break;
+      }
+      await new Promise(r => setTimeout(r, pollMs));
+      session = await s.executions.refresh(sessionId);
+    }
+    if (session.status === 'awaiting_collection') {
+      step('tool_call', { tool: 'execution.collect', sessionId });
+      session = await s.executions.collect(sessionId, 'system');
+      artifactsWritten = s.artifacts.list(task.projectId)
+        .some(a => a.path === `implementation/exec/${sessionId}.md`) ? 1 : 0;
+    }
+    if (status !== 'timeout') {
+      if (session.status === 'completed') {
+        summary = session.resultSummary.slice(0, 2_000)
+          || `${prepared.engine} session ${sessionId} completed`;
+        step('final', { sessionId, summary: summary.slice(0, 500) });
+      } else {
+        status = 'failed';
+        error = session.resultSummary
+          || `${prepared.engine} session ${sessionId} ended '${session.status}'`;
+        step('error', { reason: `session_${session.status}`, sessionId });
+      }
+    }
+    const tracePath = s.runs.writeTrace(run, trace);
+    return this.finalize(prepared, trace, {
+      status, iterations: 1, artifactsWritten, summary, error, tracePath,
+    });
+  }
+
+  // ── shared finish bookkeeping — every engine ends through the same gate ──
+  private finalize(prepared: PreparedRun, trace: { run: AgentRun; steps: TraceStep[] }, r: {
+    status: AgentRun['status']; iterations: number; artifactsWritten: number;
+    summary: string; error: string; tracePath: string | null;
+  }): AgentRun {
+    const s = this.services;
+    const { task, agent, run } = prepared;
+    const { status, iterations, artifactsWritten, summary, error, tracePath } = r;
+    void trace;
     try {
       const finished = s.runs.finish(run.id, {
         status, iterations, artifactsWritten, summary, error, tracePath,
@@ -261,8 +468,37 @@ export class AgentRunner {
       s.runs.noteEvent(task.projectId,
         status === 'completed' ? 'agent.run_finished' : `agent.run_${status}`,
         `agent:${agent.id}`,
-        `${agent.name} ${status} "${task.title}" — ${artifactsWritten} artifact(s), ${iterations} iteration(s)${this.provider.isDemo ? ' [DEMO]' : ''}`,
-        task.id, { runId: run.id, status, artifactsWritten, iterations });
+        `${agent.name} ${status} "${task.title}" — ${artifactsWritten} artifact(s), ${iterations} iteration(s) [${run.engine}${run.demo ? ', DEMO' : ''}]`,
+        task.id, { runId: run.id, status, artifactsWritten, iterations, engine: run.engine });
+
+      // Devin-agent-runtime §6: backend runs report to the team room in
+      // founder language — ACU confirmed by the provider, budget left,
+      // honest failure. LLM-loop runs stay quiet (chat is their channel).
+      if (run.engine !== 'llm' && s.board) {
+        try {
+          const sessionAcu = run.executionSessionId
+            ? s.usage?.sum({ executionSessionId: run.executionSessionId, kind: 'devin_acu' }).units ?? null
+            : null;
+          const allocated = s.usage?.listPolicies()
+            .filter(p => p.scope === 'agent' && p.scopeId === agent.id && p.metric === 'acus')
+            .reduce((n, p) => n + p.maxValue, 0) ?? 0;
+          const remaining = allocated > 0
+            ? allocated - (s.usage?.sum({ agentId: agent.id, kind: 'devin_acu' }).units ?? 0)
+              - (s.usage?.reservedSum({ agentId: agent.id, kind: 'devin_acu' }).units ?? 0)
+            : null;
+          const acuNote = sessionAcu != null
+            ? ` Devin confirmed ${sessionAcu} ACU used` +
+              (remaining != null ? ` — ${remaining} ACU left in this agent's budget.` : '.')
+            : ' No ACU usage was confirmed.';
+          const content = status === 'completed'
+            ? `${agent.name} finished "${task.title}" via ${run.engine}.${acuNote}`
+            : `${agent.name} didn't finish "${task.title}" — ` +
+              `the ${run.engine} session ended '${status}'.${acuNote}` +
+              ' Any reserved budget not confirmed used was released.';
+          s.board.post(task.projectId, 'event', `agent:${agent.id}`, content,
+            { runId: run.id, sessionId: run.executionSessionId ?? undefined, taskId: task.id });
+        } catch { /* board notice is best-effort, never fails the run */ }
+      }
 
       const finalTask = s.tasks.get(task.id).status;
       if (status === 'completed' && artifactsWritten > 0 && finalTask === 'in_progress') {

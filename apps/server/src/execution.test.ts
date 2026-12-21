@@ -42,7 +42,7 @@ function makeApp() {
     { exec: {
       backend: execBackend,
       orcaBin: 'orca', orcaAgent: 'codex', orcaRepo: dir,
-      dispatchTimeoutMs: 5_000, pollTimeoutMs: 5_000,
+      dispatchTimeoutMs: 5_000, pollTimeoutMs: 5_000, runTimeoutMs: 5_000,
       verifyCommands: ['npm test', 'git status --porcelain'],
       verifyTimeoutMs: 10_000,
       devinApiKey: 'test-key', devinOrgId: 'org-test',

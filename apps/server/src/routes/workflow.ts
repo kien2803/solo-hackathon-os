@@ -183,8 +183,13 @@ export function registerWorkflowRoutes(app: FastifyInstance, s: Services): void 
         409,
       );
     }
+    const b = ((req as { body?: unknown }).body ?? {}) as {
+      engine?: string; confirmed?: boolean; repoId?: string;
+    };
     reply.code(202);
-    return s.runner.runTask(ready.id);
+    return s.runner.runTask(ready.id, 'human', {
+      engine: b.engine, confirmed: b.confirmed, repoId: b.repoId,
+    });
   });
 
   // M6: the Orchestrator proposes a task graph for a goal. The proposal is

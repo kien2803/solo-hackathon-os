@@ -39,7 +39,7 @@ export const api = {
   getProject: (id: string) => get<Project>(`/api/projects/${id}`),
   createProject: (input: { name: string; description?: string; goal?: string }) =>
     post<Project>('/api/projects', input),
-  updateProject: (id: string, changes: Partial<Pick<Project, 'name' | 'description' | 'goal' | 'status'>>) =>
+  updateProject: (id: string, changes: Partial<Pick<Project, 'name' | 'description' | 'goal' | 'status' | 'execBackend'>>) =>
     patch<Project>(`/api/projects/${id}`, changes),
 
   // tasks
@@ -79,7 +79,11 @@ export const api = {
   // agent runtime (M2)
   providerInfo: () => get<ProviderInfo>('/api/runtime/provider'),
   testProvider: () => post<ProviderCheckResult>('/api/runtime/provider/check'),
-  runTask: (id: string) => post<AgentRun>(`/api/tasks/${id}/run`),
+  // Devin-agent-runtime: `engine` selects the run engine — 'llm' is the
+  // in-process reasoning loop; a backend name ('devin') drives a real
+  // external session and still needs `confirmed` for real backends.
+  runTask: (id: string, opts?: { engine?: string; confirmed?: boolean; repoId?: string }) =>
+    post<AgentRun>(`/api/tasks/${id}/run`, opts ?? {}),
   taskRuns: (id: string) => get<AgentRun[]>(`/api/tasks/${id}/runs`),
   projectRuns: (projectId: string) => get<AgentRun[]>(`/api/projects/${projectId}/runs`),
   getRun: (id: string) => get<AgentRun & { trace: { steps: TraceStep[] } | null }>(`/api/runs/${id}`),
@@ -196,6 +200,19 @@ export const api = {
     metric: BudgetPolicy['metric']; maxValue: number;
   }) => post<BudgetPolicy>('/api/usage/policies', input),
   deleteBudgetPolicy: (id: string) => req<void>('DELETE', `/api/usage/policies/${id}`),
+
+  // Devin-agent-runtime — per-agent ACU allocation (internal budgets on
+  // the shared Devin account) and the account-vs-internal quota view.
+  agentUsage: (projectId?: string) =>
+    get<import('@shos/shared').AgentUsageSummary[]>(
+      `/api/usage/agents${projectId ? `?project=${projectId}` : ''}`),
+  devinUsage: () => get<{
+    configured: boolean;
+    account: { source: 'unavailable' | 'actual'; note: string; consumedUnits: number; heldUnits: number };
+    internal: {
+      globalBudget: number | null; sessionCap: number | null; concurrencyLimit: number | null;
+    };
+  }>('/api/usage/devin'),
 };
 
 /** Poll a run until it leaves 'running'. Runs are async since M9.1 —

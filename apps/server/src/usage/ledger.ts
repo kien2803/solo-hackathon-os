@@ -113,6 +113,7 @@ export class UsageLedger {
     projectId?: string;
     agentId?: string;
     taskId?: string;
+    executionSessionId?: string;
     kind?: UsageKind;
     metricSource?: MetricSource;
   }): { tokens: number; units: number; cost: number; count: number } {
@@ -129,6 +130,10 @@ export class UsageLedger {
     if (filters.taskId) {
       where.push('task_id = ?');
       params.push(filters.taskId);
+    }
+    if (filters.executionSessionId) {
+      where.push('execution_session_id = ?');
+      params.push(filters.executionSessionId);
     }
     if (filters.kind) {
       where.push('kind = ?');

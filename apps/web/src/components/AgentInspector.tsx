@@ -9,11 +9,35 @@ import type { Agent } from '@shos/shared';
 export default function AgentInspector({ agent }: { agent: Agent | null }) {
   const { executions, approvals, tasks } = useApp();
   const [skills, setSkills] = useState<Awaited<ReturnType<typeof api.agentSkills>> | null>(null);
+  // Devin-agent-runtime: per-agent ACU budget panel — internal allocation
+  // on the shared Devin account, never the account's real quota.
+  const [usage, setUsage] = useState<import('@shos/shared').AgentUsageSummary | null>(null);
+  const [budgetInput, setBudgetInput] = useState('');
+  const [usageErr, setUsageErr] = useState('');
+
+  const loadUsage = (agentId: string) =>
+    api.agentUsage()
+      .then(list => setUsage(list.find(u => u.agentId === agentId) ?? null))
+      .catch(() => setUsage(null));
 
   useEffect(() => {
-    setSkills(null);
-    if (agent) api.agentSkills(agent.id).then(setSkills).catch(() => setSkills(null));
+    setSkills(null); setUsage(null); setUsageErr(''); setBudgetInput('');
+    if (agent) {
+      api.agentSkills(agent.id).then(setSkills).catch(() => setSkills(null));
+      loadUsage(agent.id);
+    }
   }, [agent?.id]);
+
+  const setAgentBudget = async () => {
+    if (!agent) return;
+    const v = Number(budgetInput);
+    if (!Number.isFinite(v) || v <= 0) { setUsageErr('enter a positive ACU number'); return; }
+    try {
+      await api.setBudgetPolicy({ scope: 'agent', scopeId: agent.id, metric: 'acus', maxValue: v });
+      setUsageErr(''); setBudgetInput('');
+      await loadUsage(agent.id);
+    } catch (e) { setUsageErr((e as Error).message); }
+  };
 
   if (!agent) {
     return <div className="inspector-empty">Select a task or session to inspect its agent.</div>;
@@ -68,6 +92,44 @@ export default function AgentInspector({ agent }: { agent: Agent | null }) {
           </div>
         )}
         {agentTasks.length === 0 && !activeSession && <div className="dim">idle</div>}
+      </div>
+
+      <div className="inspector-section">
+        <h4>Devin ACU budget</h4>
+        {usage && (
+          <>
+            <div className="row-line">
+              allocated <b>{usage.allocatedAcu ?? '—'}</b>
+              {' · '}used <b>{usage.usedAcu}</b>
+              {usage.reservedAcu > 0 && <>{' · '}reserved <b>{usage.reservedAcu}</b></>}
+              {' · '}left <b>{usage.remainingAcu ?? '—'}</b>
+            </div>
+            <div className="dim">
+              {usage.activeSessions} session(s) active
+              {' · '}{usage.tasks.completed} done / {usage.tasks.failed} failed / {usage.tasks.running} running
+            </div>
+          </>
+        )}
+        <div className="toolbar" style={{ marginTop: 6 }}>
+          <input placeholder="ACU budget" value={budgetInput}
+            onChange={e => setBudgetInput(e.target.value)}
+            style={{ width: 110 }} type="number" min="0" />
+          <button className="ghost" onClick={setAgentBudget}>set</button>
+        </div>
+        {usageErr && <div className="dim warn">{usageErr}</div>}
+      </div>
+
+      <div className="inspector-section">
+        <h4>Recent sessions</h4>
+        {executions.filter(e => e.agentId === agent.id).slice(0, 5).map(s => (
+          <div className="row-line" key={s.id}>
+            <span className={`badge ${s.status}`}>{s.status.replace('_', ' ')}</span>
+            {' '}<span className="mono dim">{s.backend}</span>
+            {' '}<span className="mono dim">{s.id.slice(0, 12)}…</span>
+          </div>
+        ))}
+        {executions.filter(e => e.agentId === agent.id).length === 0 &&
+          <div className="dim">no sessions yet</div>}
       </div>
 
       <div className="inspector-section">

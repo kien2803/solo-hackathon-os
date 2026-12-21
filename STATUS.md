@@ -1,8 +1,8 @@
-# STATUS — Base Solutions (formerly Solo Hackathon OS)
+# STATUS — Solo Hackathon OS (Base team)
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-21 (Production Readiness — Phase 7 done)
+> Last updated: 2026-12-21 (Devin-agent-runtime — Phases A–C done)
 
 ## Where we are
 
@@ -19,6 +19,56 @@
 
 **Production Readiness Roadmap: Phase 7 ✅** · **Phase 8 ✅** ·
 **Phase 9 ✅** · **Phase 10 ✅** — ALL PHASES DONE
+
+**Devin-agent-runtime (Devin as primary execution engine):**
+**Phase A ✅** (backend core) · **Phase B ✅** (run engine) ·
+**Phase C ✅** (settle reports + UI) · Phase D (docs/final checks) pending
+
+**Phase A — backend core:**
+
+- `DevinBridge.dispatch()` now sends the verified v3 fields it was
+  missing: `repos: [slug]` (from the project's registered `git_remote`
+  repository — never a display-name guess), `tags`
+  (`agent:`/`project:`/`task:`/`repo:`) and `max_acu_limit`.
+- Devin delegations REQUIRE a `git_remote` repo (`REPO_REQUIRED`);
+  `local_path` is rejected for devin and `git_remote` for orca (a URL
+  is not a checkout).
+- `checkDevinSpend` is now 3-tier — global ('' project scope) +
+  project + agent ACU policies — and returns the lowest headroom so
+  the session cap is clamped, not just checked. A spent-out budget
+  blocks even uncapped sessions (`remaining <= 0`).
+- New endpoints: `GET /api/usage/agents` (per-agent allocated/used/
+  reserved/remaining + session/task counts) and `GET /api/usage/devin`
+  (honest account-vs-internal view — the Devin API exposes no account
+  quota, so it reports `unavailable`, not a fabricated number).
+- Migration v15: `agent_runs.engine` + `agent_runs.execution_session_id`.
+
+**Phase B — run engine:**
+
+- `POST /api/tasks/:id/run` accepts `{ engine, confirmed, repoId }`.
+  Engine resolution: explicit → project `execBackend` → global default.
+  Only REAL backends auto-promote; `demo`/`disabled` keep the LLM loop
+  (Demo Mode stays honest). Unknown names → loud 400, never a swap.
+- Backend runs (`driveBackend`/`driveSession`): build a prompt carrying
+  the agent's identity + skill instructions + task + context →
+  `executions.delegate` → link `run.execution_session_id` → poll →
+  collect → same finalize/review gate as LLM runs. Never falls back
+  to demo on failure.
+- `reconcileOnBoot` no longer declares linked-active runs dead;
+  `runner.resumeDetached()` re-attaches their drivers on boot.
+- Team board settle posts in founder language: "X finished 'task'
+  via devin. Devin confirmed N ACU used — M left in budget."
+
+**Phase C — UI:**
+
+- `TaskModal`: engine picker (auto/llm/backend) + Founder confirmation
+  for real backends; run rows show the engine badge.
+- `AgentInspector`: Devin ACU budget panel (allocated/used/reserved/
+  remaining + set-budget control) + recent sessions.
+- `UsagePage`: Devin account-vs-internal card + per-agent ACU table
+  (allocated/used/reserved/remaining, sessions, task counts, low flag).
+- `Dashboard`: Execution setup card — project backend select, repo
+  register form (git_remote/local_path), devin connection status.
 
 **Phase 10 — Operational Quality:**
 

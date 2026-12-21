@@ -12,6 +12,7 @@ import type { DevinBridge } from '../runtime/exec/devin.js';
 import type { ExecConfig } from '../config.js';
 import type { UsageLedger } from '../usage/ledger.js';
 import type { BudgetGuard } from '../usage/budget-guard.js';
+import { gitRemoteSlug } from './repositories.js';
 
 interface SessionRow {
   id: string; project_id: string; task_id: string | null; agent_id: string;
@@ -110,6 +111,18 @@ export class ExecutionService {
     return b;
   }
 
+  /** The globally configured default backend — run-engine resolution falls
+   *  back to it when neither the request nor the project chooses one. */
+  defaultBackendName(): string {
+    return this.defaultBackend;
+  }
+
+  /** Whether a backend name resolves to a configured bridge — run-engine
+   *  requests validate against this before dispatching. */
+  hasBackend(name: string): boolean {
+    return this.bridges.has(name);
+  }
+
   list(projectId: string): ExecutionSession[] {
     const rows = this.db.prepare(
       'SELECT * FROM execution_sessions WHERE project_id = ? ORDER BY created_at DESC',
@@ -184,6 +197,28 @@ export class ExecutionService {
           `repo '${repo.id}' is a ${repo.kind} — Orca workers need a local_path repository`, 400);
       }
     }
+    // Devin works on the repo IT was registered for: every Devin session
+    // must be bound to a Founder-registered git_remote repo, normalized
+    // to an owner/repo slug. A local_path is meaningless to a cloud VM —
+    // never passed as a slug either.
+    let repoSlug: string | null = null;
+    if (bridge.name === 'devin') {
+      if (!repo) {
+        throw new DomainError('REPO_REQUIRED',
+          'no repository registered for this project — register a git_remote ' +
+          'repository (owner/repo) before delegating to Devin', 400);
+      }
+      if (repo.kind !== 'git_remote') {
+        throw new DomainError('BAD_INPUT',
+          `repo '${repo.id}' is a local_path — Devin sessions need a ` +
+          `git_remote repository (register an owner/repo slug instead)`, 400);
+      }
+      repoSlug = gitRemoteSlug(repo.locator);
+      if (!repoSlug) {
+        throw new DomainError('BAD_INPUT',
+          `repo locator '${repo.locator}' can't be reduced to an owner/repo slug`, 400);
+      }
+    }
     // Blueprint V1 §3.5 + Phase 7: EVERY real (non-demo) backend needs a
     // visible Founder confirmation — real execution is controlled, not
     // just billed execution. 'disabled' is exempt — it fails honestly at
@@ -192,11 +227,22 @@ export class ExecutionService {
       throw new DomainError('CONFIRMATION_REQUIRED',
         `starting a real '${backendName}' execution session requires explicit Founder confirmation`, 409);
     }
+    // Multi-tier ACU check (global account + project + agent) — returns
+    // the lowest headroom so the session cap can't exceed any limit that
+    // applies to it.
+    let acuCap: number | null = null;
     if (bridge.name === 'devin') {
-      this.budget?.checkDevinSession({
-        projectId: input.projectId, acuLimit: this.cfg.devinMaxAcu ?? undefined,
-      });
+      acuCap = this.budget?.checkDevinSpend({
+        projectId: input.projectId, agentId: input.agentId,
+        acuLimit: this.cfg.devinMaxAcu ?? undefined,
+      }).acuCap ?? null;
     }
+    const effectiveAcuLimit = bridge.name === 'devin'
+      ? ((): number | null => {
+          const caps = [acuCap, this.cfg.devinMaxAcu].filter((v): v is number => v != null);
+          return caps.length ? Math.min(...caps) : null;
+        })()
+      : null;
 
     const t = now();
     const id = newId('exec');
@@ -219,11 +265,12 @@ export class ExecutionService {
       // concurrent delegation's checkDevinSession can't see this hold
       // and both overshoot the budget. Released on dispatch failure
       // below; reconciled to actual when the session ends.
-      if (bridge.name === 'devin' && this.cfg.devinMaxAcu) {
+      if (bridge.name === 'devin' && effectiveAcuLimit != null) {
         this.usage?.reserve({
-          projectId: input.projectId, taskId: input.taskId ?? null,
+          projectId: input.projectId, agentId: input.agentId,
+          taskId: input.taskId ?? null,
           executionSessionId: id, kind: 'devin_acu',
-          units: this.cfg.devinMaxAcu, ttlMs: 6 * 60 * 60_000,
+          units: effectiveAcuLimit, ttlMs: 6 * 60 * 60_000,
         });
       }
       const outcome = await bridge.dispatch({
@@ -231,6 +278,15 @@ export class ExecutionService {
         title: input.taskId ? this.safeTaskTitle(input.taskId) : `Delegation ${id}`,
         instructions: input.instructions,
         projectDir: repo?.locator ?? '',
+        repoSlug,
+        // Traceability on the Devin side: a session is findable by agent,
+        // project, task and repo — not just our internal session id.
+        tags: [
+          `agent:${input.agentId}`, `project:${input.projectId}`,
+          ...(input.taskId ? [`task:${input.taskId}`] : []),
+          ...(repo ? [`repo:${repo.id}`] : []),
+        ],
+        acuLimit: effectiveAcuLimit,
       });
       this.patch(id, {
         status: 'running',

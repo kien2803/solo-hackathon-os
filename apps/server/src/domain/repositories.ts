@@ -24,6 +24,23 @@ function toRepo(r: Row): ProjectRepository {
   };
 }
 
+/**
+ * Normalize a git_remote locator to the 'owner/repo[...]' slug cloud
+ * backends (Devin's `repos` field) expect. Accepts 'owner/repo',
+ * 'https://host/owner/repo(.git)' and 'git@host:owner/repo.git' —
+ * never guesses a slug from a display name. Returns null when the
+ * locator can't be reduced to a clean slug.
+ */
+export function gitRemoteSlug(locator: string): string | null {
+  let s = locator.trim();
+  const ssh = s.match(/^git@[^:]+:(.+)$/);
+  if (ssh) s = ssh[1];
+  else s = s.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]+\//i, '');
+  s = s.replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+  if (!/^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)+$/.test(s)) return null;
+  return s;
+}
+
 export class RepositoryRegistry {
   constructor(private db: DatabaseSync, private events: EventLog) {}
 
@@ -64,6 +81,14 @@ export class RepositoryRegistry {
     if (!input.locator?.trim()) throw new DomainError('BAD_INPUT', 'repository locator is required');
     if (input.kind !== 'local_path' && input.kind !== 'git_remote') {
       throw new DomainError('BAD_INPUT', `kind must be 'local_path' | 'git_remote'`);
+    }
+    // Devin targets repos by slug — a git_remote locator must normalize
+    // to 'owner/repo'. Validate at registration so a broken locator can't
+    // sit in the registry until a dispatch fails on it.
+    if (input.kind === 'git_remote' && !gitRemoteSlug(input.locator)) {
+      throw new DomainError('BAD_INPUT',
+        `git_remote locator '${input.locator}' can't be reduced to an ` +
+        `owner/repo slug — register e.g. 'https://github.com/owner/repo' or 'owner/repo'`);
     }
     const locator = input.kind === 'local_path'
       ? path.resolve(input.locator.trim())

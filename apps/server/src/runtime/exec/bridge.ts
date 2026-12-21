@@ -54,6 +54,12 @@ export interface ExecutionBridge {
   isDemo: boolean;
   dispatch(input: {
     sessionId: string; title: string; instructions: string; projectDir: string;
+    /** 'owner/repo' slug for cloud backends (Devin `repos` field). */
+    repoSlug?: string | null;
+    /** Traceability tags (agent/project/task) where the backend supports them. */
+    tags?: string[];
+    /** Per-session spend cap (Devin max_acu_limit); null = uncapped. */
+    acuLimit?: number | null;
   }): Promise<DispatchOutcome>;
   status(session: ExecutionSession): Promise<BridgeSessionStatus>;
   collect(session: ExecutionSession): Promise<CollectedResult>;

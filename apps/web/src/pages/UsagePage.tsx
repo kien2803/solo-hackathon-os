@@ -17,6 +17,8 @@ function fmtTokens(r: UsageRecord): string {
 export default function UsagePage() {
   const { currentProjectId, agents } = useApp();
   const [data, setData] = useState<UsageData | null>(null);
+  const [agentRows, setAgentRows] = useState<import('@shos/shared').AgentUsageSummary[]>([]);
+  const [devin, setDevin] = useState<Awaited<ReturnType<typeof api.devinUsage>> | null>(null);
   const [err, setErr] = useState('');
   const [scope, setScope] = useState<BudgetPolicy['scope']>('devin_sessions');
   const [scopeId, setScopeId] = useState('');
@@ -25,8 +27,14 @@ export default function UsagePage() {
 
   const load = useCallback(async () => {
     if (!currentProjectId) { setData(null); return; }
-    try { setData(await api.projectUsage(currentProjectId)); setErr(''); }
-    catch (e) { setErr((e as Error).message); }
+    try {
+      const [u, a, d] = await Promise.all([
+        api.projectUsage(currentProjectId),
+        api.agentUsage(currentProjectId),
+        api.devinUsage(),
+      ]);
+      setData(u); setAgentRows(a); setDevin(d); setErr('');
+    } catch (e) { setErr((e as Error).message); }
   }, [currentProjectId]);
 
   useEffect(() => { load(); }, [load]);
@@ -78,6 +86,56 @@ export default function UsagePage() {
           </div>
         </div>
       )}
+
+      <h2>Devin account vs internal allocation</h2>
+      <div className="card">
+        {devin ? (
+          <>
+            <div className="row-line">
+              <span className={`badge ${devin.configured ? 'completed' : 'failed'}`}>
+                {devin.configured ? 'devin configured' : 'devin not configured'}
+              </span>
+              {' '}account quota: <b>{devin.account.source}</b>
+              {' — '}consumed <b>{devin.account.consumedUnits}</b> ACU (actual)
+              {devin.account.heldUnits > 0 && <>{' · '}<b>{devin.account.heldUnits}</b> in-flight</>}
+            </div>
+            <div className="dim" style={{ marginTop: 4 }}>{devin.account.note}</div>
+            <div className="row-line" style={{ marginTop: 6 }}>
+              internal: global budget <b>{devin.internal.globalBudget ?? '—'}</b>
+              {' · '}session cap <b>{devin.internal.sessionCap ?? '—'}</b>
+              {' · '}concurrency <b>{devin.internal.concurrencyLimit ?? '—'}</b>
+            </div>
+          </>
+        ) : <div className="dim">loading…</div>}
+      </div>
+
+      <h2>Per-agent ACU allocation</h2>
+      <div className="card">
+        <table className="table">
+          <thead>
+            <tr><th>Agent</th><th>Allocated</th><th>Used</th><th>Reserved</th><th>Remaining</th>
+              <th>Sessions</th><th>Tasks ✓/✗/▶</th></tr>
+          </thead>
+          <tbody>
+            {agentRows.map(a => (
+              <tr key={a.agentId}>
+                <td>{a.agentName} <span className="mono dim">({a.agentId})</span></td>
+                <td>{a.allocatedAcu ?? '—'}</td>
+                <td>{a.usedAcu}</td>
+                <td>{a.reservedAcu}</td>
+                <td>
+                  {a.remainingAcu ?? '—'}
+                  {a.remainingAcu != null && a.allocatedAcu != null &&
+                    a.remainingAcu <= a.allocatedAcu * 0.2 &&
+                    <span className="badge failed" style={{ marginLeft: 6 }}>low</span>}
+                </td>
+                <td>{a.activeSessions}</td>
+                <td>{a.tasks.completed}/{a.tasks.failed}/{a.tasks.running}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       <h2>Budget policies</h2>
       <div className="card">

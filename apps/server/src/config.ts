@@ -32,6 +32,8 @@ export interface ExecConfig {
   orcaRepo: string;
   dispatchTimeoutMs: number;
   pollTimeoutMs: number;
+  /** Max wall-clock a backend-driven run waits for a session to settle. */
+  runTimeoutMs: number;
   verifyCommands: string[];
   verifyTimeoutMs: number;
   // Devin v3 — server-side credentials only, never shipped to the client.
@@ -75,6 +77,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       orcaRepo: env.SHOS_EXEC_ORCA_REPO ?? repoRoot,
       dispatchTimeoutMs: Number(env.SHOS_EXEC_DISPATCH_TIMEOUT_MS ?? 120_000),
       pollTimeoutMs: Number(env.SHOS_EXEC_POLL_TIMEOUT_MS ?? 15_000),
+      runTimeoutMs: Number(env.SHOS_EXEC_RUN_TIMEOUT_MS ?? 30 * 60_000),
       verifyCommands: (env.SHOS_VERIFY_CMDS ?? DEFAULT_VERIFY_CMDS)
         .split(',').map(s => s.trim()).filter(Boolean),
       verifyTimeoutMs: Number(env.SHOS_VERIFY_TIMEOUT_MS ?? 300_000),

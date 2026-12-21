@@ -24,6 +24,11 @@ export default function UsagePage() {
   const [scopeId, setScopeId] = useState('');
   const [metric, setMetric] = useState<BudgetPolicy['metric']>('sessions');
   const [maxValue, setMaxValue] = useState('2');
+  // Record filters — agent + date range (spec §5: filter by agent,
+  // project and time window; the page is already project-scoped).
+  const [filterAgent, setFilterAgent] = useState('');
+  const [filterFrom, setFilterFrom] = useState('');
+  const [filterTo, setFilterTo] = useState('');
 
   const load = useCallback(async () => {
     if (!currentProjectId) { setData(null); return; }
@@ -51,6 +56,26 @@ export default function UsagePage() {
   if (!currentProjectId) {
     return <div><h1 className="page-title">Usage</h1><p className="empty">Select a project first.</p></div>;
   }
+
+  const records = (data?.records ?? []).filter(r => {
+    if (filterAgent && r.agentId !== filterAgent) return false;
+    if (filterFrom && r.createdAt.slice(0, 10) < filterFrom) return false;
+    if (filterTo && r.createdAt.slice(0, 10) > filterTo) return false;
+    return true;
+  });
+  // Daily history — bucket the (filtered) records by day so the founder
+  // sees usage over time, not just a flat list.
+  const daily = [...records.reduce((m, r) => {
+    const day = r.createdAt.slice(0, 10);
+    const d = m.get(day) ?? { day, acu: 0, tokens: 0, sessions: 0 };
+    if (r.kind === 'devin_acu') d.acu += r.units ?? 0;
+    else if (r.kind === 'llm_tokens')
+      d.tokens += (r.inputTokens ?? 0) + (r.outputTokens ?? 0);
+    else if (r.kind === 'session_count') d.sessions += r.units ?? 1;
+    m.set(day, d);
+    return m;
+  }, new Map<string, { day: string; acu: number; tokens: number; sessions: number }>())
+    .values()].sort((a, b) => b.day.localeCompare(a.day));
 
   const sum = data?.summary;
   return (
@@ -180,14 +205,50 @@ export default function UsagePage() {
         ))}
       </div>
 
+      <h2>Daily usage</h2>
+      <div className="card">
+        {daily.length === 0
+          ? <div className="empty">No usage in the selected window.</div>
+          : (
+            <table className="table">
+              <thead><tr><th>Day</th><th>Devin ACU</th><th>LLM tokens</th><th>Sessions</th></tr></thead>
+              <tbody>
+                {daily.map(d => (
+                  <tr key={d.day}>
+                    <td className="mono">{d.day}</td>
+                    <td>{d.acu || '—'}</td>
+                    <td>{d.tokens || '—'}</td>
+                    <td>{d.sessions || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+      </div>
+
       <h2>Records</h2>
       <div className="card">
+        <div className="toolbar" style={{ marginBottom: 8 }}>
+          <select value={filterAgent} onChange={e => setFilterAgent(e.target.value)}>
+            <option value="">all agents</option>
+            {agents.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+          <label className="dim">from</label>
+          <input type="date" value={filterFrom} onChange={e => setFilterFrom(e.target.value)} />
+          <label className="dim">to</label>
+          <input type="date" value={filterTo} onChange={e => setFilterTo(e.target.value)} />
+          {(filterAgent || filterFrom || filterTo) && (
+            <button className="ghost" onClick={() => {
+              setFilterAgent(''); setFilterFrom(''); setFilterTo('');
+            }}>clear</button>
+          )}
+        </div>
         <table className="table">
           <thead>
             <tr><th>When</th><th>Provider</th><th>Kind</th><th>Agent</th><th>Tokens</th><th>Units</th><th>Source</th></tr>
           </thead>
           <tbody>
-            {(data?.records ?? []).map(r => (
+            {records.map(r => (
               <tr key={r.id}>
                 <td className="dim">{new Date(r.createdAt).toLocaleString()}</td>
                 <td>{r.provider}{r.model ? `/${r.model}` : ''}</td>
@@ -200,7 +261,7 @@ export default function UsagePage() {
             ))}
           </tbody>
         </table>
-        {(data?.records ?? []).length === 0 && <div className="empty">No usage recorded yet.</div>}
+        {records.length === 0 && <div className="empty">No usage recorded yet.</div>}
       </div>
     </div>
   );

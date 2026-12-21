@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api/client';
 import { useApp } from '../store/useApp';
 import AgentInspector from '../components/AgentInspector';
@@ -21,6 +22,14 @@ export default function StudioPage() {
   const [backend, setBackend] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+
+  // Deep link — /studio?session=<id> preselects a session (used by the
+  // agent inspector's session history rows).
+  const [params] = useSearchParams();
+  useEffect(() => {
+    const sid = params.get('session');
+    if (sid) setSel({ kind: 'session', id: sid });
+  }, [params]);
 
   useEffect(() => {
     api.execConfig().then(c => {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useApp } from '../store/useApp';
 import type { Agent } from '@shos/shared';
@@ -7,7 +8,8 @@ import type { Agent } from '@shos/shared';
 // assigned skills, effective tools (suggested ∩ capabilities), current
 // execution and pending approvals — the audit surface, not a control.
 export default function AgentInspector({ agent }: { agent: Agent | null }) {
-  const { executions, approvals, tasks } = useApp();
+  const { executions, approvals, tasks, refreshProject } = useApp();
+  const navigate = useNavigate();
   const [skills, setSkills] = useState<Awaited<ReturnType<typeof api.agentSkills>> | null>(null);
   // Devin-agent-runtime: per-agent ACU budget panel — internal allocation
   // on the shared Devin account, never the account's real quota.
@@ -55,6 +57,15 @@ export default function AgentInspector({ agent }: { agent: Agent | null }) {
       <div className="inspector-section">
         <div className="dim">{agent.role}</div>
         <span className={`badge ${agent.status}`}>{agent.status}</span>
+        {' '}
+        {/* Founder pause/resume — a paused agent refuses new runs and
+            replies; audited as an agent status change. */}
+        <button className="ghost" onClick={async () => {
+          await api.updateAgent(agent.id, {
+            status: agent.status === 'paused' ? 'idle' : 'paused',
+          });
+          await refreshProject();
+        }}>{agent.status === 'paused' ? 'resume' : 'pause'}</button>
       </div>
 
       <div className="inspector-section">
@@ -122,7 +133,8 @@ export default function AgentInspector({ agent }: { agent: Agent | null }) {
       <div className="inspector-section">
         <h4>Recent sessions</h4>
         {executions.filter(e => e.agentId === agent.id).slice(0, 5).map(s => (
-          <div className="row-line" key={s.id}>
+          <div className="row-line" key={s.id} style={{ cursor: 'pointer' }}
+            onClick={() => navigate(`/studio?session=${s.id}`)}>
             <span className={`badge ${s.status}`}>{s.status.replace('_', ' ')}</span>
             {' '}<span className="mono dim">{s.backend}</span>
             {' '}<span className="mono dim">{s.id.slice(0, 12)}…</span>

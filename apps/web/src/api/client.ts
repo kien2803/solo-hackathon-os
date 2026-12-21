@@ -161,6 +161,13 @@ export const api = {
   decideHandoff: (id: string, decision: 'accepted' | 'rejected', createTask?: boolean) =>
     post<AgentHandoff>(`/api/handoffs/${id}/decide`, { decision, createTask }),
 
+  // skills (Phase 1) — assignments + resolved tools for the agent inspector
+  agentSkills: (id: string) => get<{
+    agent: string;
+    assignments: string[];
+    resolved: { skillIds: string[]; instructions: string; toolNames: string[]; warnings: string[] };
+  }>(`/api/agents/${id}/skills`),
+
   // usage & budget (Phase 4)
   projectUsage: (projectId: string) => get<{
     records: UsageRecord[];

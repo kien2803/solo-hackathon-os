@@ -2,7 +2,7 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-21 (Blueprint V1 — Phases 0–4 done, Phase 5 next)
+> Last updated: 2026-12-21 (Blueprint V1 — Phases 0–5 done, Phase 6 next)
 
 ## Where we are
 
@@ -15,7 +15,20 @@
 **M13 — Founder Command Center ✅**
 
 **Blueprint V1 (docs/BLUEPRINT_V1.md): Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ ·
-Phase 3 ✅ · Phase 4 ✅** · Phases 5–6 pending (workspace, regression).
+Phase 3 ✅ · Phase 4 ✅ · Phase 5 ✅** · Phase 6 pending (regression).
+
+**Phase 5 — Professional Workspace:**
+
+- `/studio` — three-panel layout (Blueprint §3.6): left nav (sessions +
+  tasks), center detail workbench, right agent inspector.
+- Session detail: live status polling, instructions, worker output,
+  `DiffViewer` (line-coloured diff/diff-stat), verify command runner +
+  results, worktree path, Devin session link + message box.
+- Task detail: status, description, deps, linked sessions jump.
+- `AgentInspector` — status, assigned skills + resolver warnings,
+  effective tools (suggested ∩ capabilities), current work, pending
+  approvals. Orca terminals/worktrees stay native (path surfaced, no
+  IDE rebuild — per blueprint non-goals).
 
 Verified working: 125 tests green (21 `shared` + 100 `server` + 4 `web`),
 typecheck + build clean.

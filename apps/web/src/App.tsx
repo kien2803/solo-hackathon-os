@@ -12,6 +12,7 @@ import CommandCenter from './pages/CommandCenter';
 import ChatPage from './pages/ChatPage';
 import TeamChatPage from './pages/TeamChatPage';
 import UsagePage from './pages/UsagePage';
+import StudioPage from './pages/StudioPage';
 import NewProjectModal from './components/NewProjectModal';
 import SetupGuide from './components/SetupGuide';
 
@@ -21,6 +22,7 @@ const NAV = [
   { to: '/team', label: 'Team Chat', icon: '◫' },
   { to: '/tasks', label: 'Tasks', icon: '☷' },
   { to: '/agents', label: 'AI Team', icon: '◈' },
+  { to: '/studio', label: 'Studio', icon: '⧉' },
   { to: '/workspace', label: 'Files', icon: '▤' },
   { to: '/evidence', label: 'Evidence', icon: '⚖' },
   { to: '/usage', label: 'Usage', icon: '◍' },
@@ -96,6 +98,7 @@ export default function App() {
             <Route path="/agents" element={<AgentsPage />} />
             <Route path="/chat/:agentId?" element={<ChatPage />} />
             <Route path="/team" element={<TeamChatPage />} />
+            <Route path="/studio" element={<StudioPage />} />
             <Route path="/workspace" element={<WorkspacePage />} />
             <Route path="/evidence" element={<EvidencePage />} />
             <Route path="/activity" element={<ActivityPage />} />

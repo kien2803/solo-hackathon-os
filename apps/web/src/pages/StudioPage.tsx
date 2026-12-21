@@ -1,0 +1,207 @@
+import { useEffect, useMemo, useState } from 'react';
+import { api, ApiError } from '../api/client';
+import { useApp } from '../store/useApp';
+import AgentInspector from '../components/AgentInspector';
+import DiffViewer from '../components/DiffViewer';
+import type { AgentTask, ExecutionSession } from '@shos/shared';
+
+// Professional Workspace (Blueprint §3.6): three panels — navigation
+// (tasks + sessions), a detail/center workbench, and a right inspector
+// showing the owning agent's skills, tools and pending decisions.
+
+type Sel = { kind: 'task' | 'session'; id: string };
+
+export default function StudioPage() {
+  const { currentProjectId, tasks, executions, agents, refreshProject } = useApp();
+  const [sel, setSel] = useState<Sel | null>(null);
+  const [session, setSession] = useState<ExecutionSession | null>(null);
+  const [verifyCmds, setVerifyCmds] = useState<string[]>([]);
+  const [verifyCmd, setVerifyCmd] = useState('');
+  const [msg, setMsg] = useState('');
+  const [backend, setBackend] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    api.execConfig().then(c => {
+      setVerifyCmds(c.verifyCommands);
+      setVerifyCmd(c.verifyCommands[0] ?? '');
+      setBackend(c.backend);
+    }).catch(() => {});
+  }, []);
+
+  // Live-refresh the selected session (GET refreshes status server-side).
+  useEffect(() => {
+    if (sel?.kind !== 'session') { setSession(null); return; }
+    let dead = false;
+    const load = () => api.getExecution(sel.id)
+      .then(s => { if (!dead) setSession(s); }).catch(() => {});
+    load();
+    const iv = setInterval(load, 4000);
+    return () => { dead = true; clearInterval(iv); };
+  }, [sel?.kind, sel?.id]);
+
+  const task = sel?.kind === 'task' ? tasks.find(t => t.id === sel.id) ?? null : null;
+  const focusAgent = useMemo(() => {
+    const agentId = sel?.kind === 'session' ? session?.agentId : task?.assignedAgent;
+    return agents.find(a => a.id === agentId) ?? null;
+  }, [sel, session, task, agents]);
+
+  if (!currentProjectId) {
+    return <div><h1 className="page-title">Studio</h1><p className="empty">Select a project first.</p></div>;
+  }
+
+  const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true); setErr('');
+    try { await fn(); await refreshProject(); }
+    catch (e) { setErr(e instanceof ApiError ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+
+  const active = ['dispatched', 'running'];
+  return (
+    <div className="studio">
+      {/* ── left: navigation ─────────────────────────────────────────── */}
+      <div className="studio-left">
+        <h4>Execution sessions</h4>
+        {executions.map(s => (
+          <div key={s.id}
+            className={`studio-nav-item ${sel?.kind === 'session' && sel.id === s.id ? 'active' : ''}`}
+            onClick={() => setSel({ kind: 'session', id: s.id })}>
+            <span className={`badge ${s.status}`}>{s.status}</span>
+            <div>
+              <div className="mono">{s.id.slice(0, 16)}…</div>
+              <div className="dim">{s.backend} · {s.agentId}</div>
+            </div>
+          </div>
+        ))}
+        {executions.length === 0 && <div className="dim">No sessions.</div>}
+        <h4>Tasks</h4>
+        {tasks.map(t => (
+          <div key={t.id}
+            className={`studio-nav-item ${sel?.kind === 'task' && sel.id === t.id ? 'active' : ''}`}
+            onClick={() => setSel({ kind: 'task', id: t.id })}>
+            <span className={`badge ${t.status}`}>{t.status}</span>
+            <div>
+              <div>{t.title}</div>
+              <div className="dim">{t.assignedAgent}</div>
+            </div>
+          </div>
+        ))}
+        {tasks.length === 0 && <div className="dim">No tasks.</div>}
+      </div>
+
+      {/* ── center: detail workbench ─────────────────────────────────── */}
+      <div className="studio-center">
+        {err && <div className="card error-banner">{err}</div>}
+        {!sel && <div className="empty">Select a session or task on the left.</div>}
+
+        {sel?.kind === 'session' && session && (
+          <div>
+            <h1 className="page-title">Session <span className="mono">{session.id}</span></h1>
+            <p className="page-sub">
+              <span className={`badge ${session.status}`}>{session.status}</span>{' '}
+              <span className="badge">{session.backend}</span>{' '}
+              <span className="mono">{session.dispatchId ?? 'no dispatch id'}</span>{' '}
+              {session.runId?.startsWith('http') &&
+                <a href={session.runId} target="_blank" rel="noreferrer">open in Devin ↗</a>}
+            </p>
+
+            <div className="toolbar">
+              <button disabled={busy} onClick={() => act(async () => {
+                setSession(await api.getExecution(session.id));
+              })}>⟳ Refresh</button>
+              {session.status === 'awaiting_collection' && (
+                <button disabled={busy} onClick={() => act(async () => {
+                  setSession(await api.collectExecution(session.id));
+                })}>Collect result</button>
+              )}
+              {active.includes(session.status) && (
+                <button disabled={busy} className="danger" onClick={() => act(async () => {
+                  setSession(await api.cancelExecution(session.id));
+                })}>Cancel</button>
+              )}
+              {session.worktree && verifyCmds.length > 0 && (
+                <>
+                  <select value={verifyCmd} onChange={e => setVerifyCmd(e.target.value)}>
+                    {verifyCmds.map(c => <option key={c}>{c}</option>)}
+                  </select>
+                  <button disabled={busy} onClick={() => act(async () => {
+                    setSession(await api.verifyExecution(session.id, verifyCmd));
+                  })}>Verify</button>
+                </>
+              )}
+            </div>
+
+            {session.backend === 'devin' && backend === 'devin'
+              && active.includes(session.status) && (
+              <div className="toolbar">
+                <input placeholder="message the Devin session…" value={msg}
+                  onChange={e => setMsg(e.target.value)} style={{ flex: 1 }} />
+                <button disabled={busy || !msg.trim()} onClick={() => act(async () => {
+                  await api.sendExecutionMessage(session.id, msg.trim()); setMsg('');
+                })}>Send</button>
+              </div>
+            )}
+
+            <div className="card"><h3>Instructions</h3>
+              <pre className="mono-block">{session.instructions}</pre></div>
+
+            {session.resultSummary && (
+              <div className="card"><h3>Worker output (tail)</h3>
+                <pre className="mono-block">{session.resultSummary}</pre></div>
+            )}
+            {session.diffSummary && (
+              <DiffViewer text={session.diffSummary} title="Diff summary" />
+            )}
+            {session.verifyCommand && (
+              <div className="card"><h3>Verify — {session.verifyCommand}
+                <span className={`badge ${session.verifyStatus}`} style={{ marginLeft: 8 }}>
+                  {session.verifyStatus}</span></h3>
+                <pre className="mono-block">{session.verifyOutput || '(no output)'}</pre></div>
+            )}
+            {session.worktree && (
+              <div className="card"><h3>Worktree</h3>
+                <span className="mono">{session.worktree}</span></div>
+            )}
+          </div>
+        )}
+
+        {sel?.kind === 'task' && task && (
+          <div>
+            <h1 className="page-title">{task.title}</h1>
+            <p className="page-sub">
+              <span className={`badge ${task.status}`}>{task.status}</span>{' '}
+              <span className="mono">{task.assignedAgent}</span>{' '}
+              · created {new Date(task.createdAt).toLocaleString()}
+            </p>
+            <div className="card"><h3>Description</h3>
+              <pre className="mono-block">{task.description || '(none)'}</pre></div>
+            <div className="card"><h3>Execution sessions</h3>
+              {executions.filter(e => e.taskId === task.id).map(s => (
+                <div className="row-line" key={s.id} style={{ cursor: 'pointer' }}
+                  onClick={() => setSel({ kind: 'session', id: s.id })}>
+                  <span className={`badge ${s.status}`}>{s.status}</span>
+                  <span className="mono">{s.id.slice(0, 16)}…</span>
+                  <span className="dim">{s.backend}</span>
+                </div>
+              ))}
+              {executions.filter(e => e.taskId === task.id).length === 0 &&
+                <div className="dim">none delegated</div>}
+            </div>
+            <div className="card"><h3>Dependencies</h3>
+              {(task.dependencies ?? []).length === 0
+                ? <div className="dim">none</div>
+                : (task.dependencies ?? []).map(d => <div className="mono" key={d}>{d}</div>)}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ── right: agent inspector ───────────────────────────────────── */}
+      <div className="studio-right">
+        <AgentInspector agent={focusAgent} />
+      </div>
+    </div>
+  );
+}

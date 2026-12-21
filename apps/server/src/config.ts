@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -58,7 +59,26 @@ export interface SearchConfig {
 
 const DEFAULT_VERIFY_CMDS = 'npm test,npm run typecheck,npm run build,git status --porcelain,git diff --stat';
 
+// Tiny .env loader — founders put real credentials in <repoRoot>/.env
+// (gitignored) instead of exporting vars per shell. A real environment
+// variable always wins over the file. Deliberately minimal: KEY=VALUE,
+// # comments, optional quotes, no interpolation.
+function applyDotEnv(env: NodeJS.ProcessEnv): void {
+  try {
+    const text = fs.readFileSync(path.join(repoRoot, '.env'), 'utf8');
+    for (const line of text.split(/\r?\n/)) {
+      const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+      if (!m || m[1].startsWith('#')) continue;
+      if (env[m[1]] !== undefined) continue;
+      env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
+    }
+  } catch { /* no .env — config just falls back to real env */ }
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
+  // Only the real process env gets the file — tests pass their own map
+  // and must never pick up the developer's local credentials.
+  if (env === process.env) applyDotEnv(env);
   // Default is the honest simulator — real execution is opt-in like a real
   // LLM provider, so a fresh checkout can't silently pretend or fail loud.
   const backend = (env.SHOS_EXEC_BACKEND ?? 'demo') as ExecConfig['backend'];

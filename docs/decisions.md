@@ -23,3 +23,6 @@ Flag anything you want reversed.
 | 16 | One Orca Run per execution session | Runs are the durable namespace/inbox; per-session keeps provenance isolated and cheap | yes — bridge detail |
 | 17 | `SHOS_EXEC_BACKEND` defaults to `demo` | Real execution is opt-in like a real LLM; a fresh checkout can't accidentally spawn Orca workers or fail loud | yes — env |
 | 18 | `cancel` records stop outcome honestly | `worker-stop` confirms termination; `worker-abandon` only fences — blueprint forbids reporting unconfirmed stops as confirmed | yes — event data |
+| 19 | Devin v3 lives behind ExecutionBridge, not a parallel subsystem | Same delegate→collect→review pipeline; billed backend adds confirmation + budget checks in the service layer | yes — backend env swap |
+| 20 | Demo-provider usage recorded as estimated, never actual | The ledger must never let simulated figures pass as real consumption; budgets only count actuals | yes — record-level flag |
+| 21 | Devin billed sessions require `confirmed:true` at the service layer | Blueprint §3.5 — a UI dialog alone is bypassable; the gate lives in delegate() so agent tools cannot start billed sessions either | config-level |

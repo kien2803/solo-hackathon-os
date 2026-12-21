@@ -3,6 +3,7 @@ import type {
   ApprovalRequest, WorkspaceFile, TaskStatus, AgentRun, ProviderInfo, ProviderCheckResult, TraceStep,
   EvidenceItem, EvidenceKind, EvidenceStatus, ExecutionSession,
   Conversation, ConversationMessage, TeamMessage, AgentHandoff,
+  UsageRecord, BudgetPolicy,
 } from '@shos/shared';
 
 export class ApiError extends Error {
@@ -120,14 +121,23 @@ export const api = {
   }) => patch<EvidenceItem>(`/api/evidence/${id}`, changes),
 
   // execution sessions (M10/M12)
-  delegateTask: (id: string, instructions?: string) =>
-    post<ExecutionSession>(`/api/tasks/${id}/delegate`, instructions ? { instructions } : {}),
+  delegateTask: (id: string, instructions?: string, confirmed?: boolean) =>
+    post<ExecutionSession>(`/api/tasks/${id}/delegate`, {
+      ...(instructions ? { instructions } : {}),
+      ...(confirmed ? { confirmed: true } : {}),
+    }),
   listExecutions: (projectId: string) => get<ExecutionSession[]>(`/api/projects/${projectId}/executions`),
   getExecution: (id: string) => get<ExecutionSession>(`/api/executions/${id}`),
   collectExecution: (id: string) => post<ExecutionSession>(`/api/executions/${id}/collect`),
   cancelExecution: (id: string) => post<ExecutionSession>(`/api/executions/${id}/cancel`),
   verifyExecution: (id: string, command?: string) =>
     post<ExecutionSession>(`/api/executions/${id}/verify`, command ? { command } : {}),
+  sendExecutionMessage: (id: string, message: string) =>
+    post<{ ok: boolean }>(`/api/executions/${id}/message`, { message }),
+  execConfig: () => get<{
+    backend: string; demo: boolean; verifyCommands: string[];
+    devinConfigured?: boolean; devinMaxAcu?: number | null;
+  }>('/api/executions/config'),
 
   // agent chat (Phase 2)
   listConversations: (projectId: string) => get<Conversation[]>(`/api/projects/${projectId}/conversations`),
@@ -150,6 +160,24 @@ export const api = {
   listHandoffs: (projectId: string) => get<AgentHandoff[]>(`/api/projects/${projectId}/handoffs`),
   decideHandoff: (id: string, decision: 'accepted' | 'rejected', createTask?: boolean) =>
     post<AgentHandoff>(`/api/handoffs/${id}/decide`, { decision, createTask }),
+
+  // usage & budget (Phase 4)
+  projectUsage: (projectId: string) => get<{
+    records: UsageRecord[];
+    policies: BudgetPolicy[];
+    summary: {
+      llmTokens: { tokens: number; units: number; cost: number; count: number };
+      devinAcus: { tokens: number; units: number; cost: number; count: number };
+      sessions: { tokens: number; units: number; cost: number; count: number };
+      estimated: { tokens: number; units: number; cost: number; count: number };
+      unavailable: { tokens: number; units: number; cost: number; count: number };
+    };
+  }>(`/api/projects/${projectId}/usage`),
+  setBudgetPolicy: (input: {
+    scope: BudgetPolicy['scope']; scopeId?: string;
+    metric: BudgetPolicy['metric']; maxValue: number;
+  }) => post<BudgetPolicy>('/api/usage/policies', input),
+  deleteBudgetPolicy: (id: string) => req<void>('DELETE', `/api/usage/policies/${id}`),
 };
 
 /** Poll a run until it leaves 'running'. Runs are async since M9.1 —

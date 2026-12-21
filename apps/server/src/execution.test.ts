@@ -45,6 +45,8 @@ function makeApp() {
       dispatchTimeoutMs: 5_000, pollTimeoutMs: 5_000,
       verifyCommands: ['npm test', 'git status --porcelain'],
       verifyTimeoutMs: 10_000,
+      devinApiKey: 'test-key', devinOrgId: 'org-test',
+      devinBaseUrl: 'https://api.devin.ai', devinMaxAcu: null,
     }, bridge: bridgeOverride });
 }
 

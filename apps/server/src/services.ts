@@ -25,6 +25,8 @@ import type { ExecutionBridge } from './runtime/exec/bridge.js';
 import { resolveExecutionBridge } from './runtime/exec/bridge.js';
 import type { ResearchProvider } from './runtime/research.js';
 import { resolveResearchProvider } from './runtime/research.js';
+import { UsageLedger } from './usage/ledger.js';
+import { BudgetGuard } from './usage/budget-guard.js';
 
 export interface Services {
   db: DatabaseSync;
@@ -49,6 +51,8 @@ export interface Services {
   handoffs: HandoffService;
   reporter: TeamReporter;
   runner: AgentRunner;
+  usage: UsageLedger;
+  budget: BudgetGuard;
 }
 
 const DEFAULT_EXEC: ExecConfig = {
@@ -58,6 +62,8 @@ const DEFAULT_EXEC: ExecConfig = {
   verifyCommands: ['npm test', 'npm run typecheck', 'npm run build',
     'git status --porcelain', 'git diff --stat'],
   verifyTimeoutMs: 300_000,
+  devinApiKey: null, devinOrgId: null,
+  devinBaseUrl: 'https://api.devin.ai', devinMaxAcu: null,
 };
 
 const DEFAULT_SEARCH: SearchConfig = {
@@ -88,7 +94,12 @@ export function buildServices(
   const searchCfg = opts.search ?? DEFAULT_SEARCH;
   const bridge = opts.bridge ?? resolveExecutionBridge(execCfg);
   const research = opts.research ?? resolveResearchProvider(searchCfg);
-  const executions = new ExecutionService(db, events, artifacts, evidence, bridge, execCfg);
+  // Phase 4: append-only usage ledger + budget guard, constructed before
+  // the services that consume them.
+  const usage = new UsageLedger(db);
+  const budget = new BudgetGuard(usage, db);
+  const executions = new ExecutionService(
+    db, events, artifacts, evidence, bridge, execCfg, usage, budget);
   const resolvedProvider = provider ?? resolveProvider(llm);
 
   // Phase 1: load versioned skill packs, record them, seed default
@@ -101,14 +112,15 @@ export function buildServices(
   const board = new TeamBoard(db);
   const handoffs = new HandoffService(db, events, agents, tasks, board);
   const reporter = new TeamReporter(board,
-    { events, agents, tasks, artifacts, approvals, executions, handoffs },
+    { events, agents, tasks, artifacts, approvals, executions, handoffs, usage },
     resolvedProvider);
   const runner = new AgentRunner(
-    { agents, projects, tasks, artifacts, evidence, executions, runs, workspace, research, skills: skillResolver, handoffs },
+    { agents, projects, tasks, artifacts, evidence, executions, runs, workspace, research, skills: skillResolver, handoffs, usage, budget },
     resolvedProvider,
   );
   const conversations = new ConversationService(
     db, events, agents, projects, tasks, artifacts, skillResolver, resolvedProvider,
+    usage, budget,
   );
 
   // Cycle wiring: review→approval needs task writes; decide() drives tasks;
@@ -125,6 +137,6 @@ export function buildServices(
     db, events, agents, projects, tasks, artifacts, approvals, evidence,
     executions, workspace, runs, provider: resolvedProvider, bridge, research,
     execConfig: execCfg, skills, skillResolver, conversations,
-    board, handoffs, reporter, runner,
+    board, handoffs, reporter, runner, usage, budget,
   };
 }

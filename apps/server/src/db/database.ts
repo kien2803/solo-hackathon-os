@@ -365,6 +365,44 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       WHERE capabilities NOT LIKE '%handoff.create%';
     `,
   },
+  {
+    version: 11,
+    // Blueprint V1 Phase 4: the usage ledger + budget policies.
+    // Honesty rule: metric_source distinguishes 'actual' (provider-
+    // reported), 'estimated' (known pricing basis) and 'unavailable' —
+    // an estimate is never presented as actual consumption.
+    sql: `
+      CREATE TABLE usage_records (
+        id TEXT PRIMARY KEY,
+        project_id TEXT,
+        agent_id TEXT,
+        conversation_id TEXT,
+        task_id TEXT,
+        execution_session_id TEXT,
+        provider TEXT NOT NULL,
+        model TEXT,
+        kind TEXT NOT NULL,             -- 'llm_tokens' | 'devin_acu' | 'session_count'
+        input_tokens INTEGER,
+        output_tokens INTEGER,
+        units REAL,                     -- provider-specific units (ACU for Devin)
+        metric_source TEXT NOT NULL,    -- 'actual' | 'estimated' | 'unavailable'
+        cost_estimate REAL,             -- only when a pricing basis is known
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_usage_project ON usage_records(project_id, created_at);
+      CREATE INDEX idx_usage_agent ON usage_records(agent_id);
+      CREATE INDEX idx_usage_session ON usage_records(execution_session_id);
+
+      CREATE TABLE budget_policies (
+        id TEXT PRIMARY KEY,
+        scope TEXT NOT NULL,            -- 'agent' | 'task' | 'project' | 'devin_sessions'
+        scope_id TEXT NOT NULL DEFAULT '',
+        metric TEXT NOT NULL,           -- 'total_tokens' | 'acus' | 'sessions' | 'cost'
+        max_value REAL NOT NULL,
+        created_at TEXT NOT NULL
+      );
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

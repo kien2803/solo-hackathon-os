@@ -1,0 +1,210 @@
+// Devin API v3 adapter — verified against docs.devin.ai/api-reference/v3:
+//   POST   /v3/organizations/{org}/sessions            → {session_id, url, status}
+//   GET    /v3/organizations/{org}/sessions/{id}       → {status, acus_consumed, pull_requests[]}
+//   GET    /v3/organizations/{org}/sessions/{id}/messages → {items[], end_cursor, has_next_page}
+//   POST   /v3/organizations/{org}/sessions/{id}/messages {message}
+//   DELETE /v3/organizations/{org}/sessions/{id}       → terminate (irreversible)
+//   GET    /v3/self                                  → credential check
+// Terminal statuses: 'exit' (completed), 'error', 'suspended'.
+// Billing unit is the ACU — `acus_consumed` is an ACTUAL metric and is
+// recorded into the usage ledger as such. Credentials stay server-side
+// (SHOS_EXEC_DEVIN_*); starting a session requires explicit Founder
+// confirmation (enforced in ExecutionService.delegate).
+import type { ExecConfig } from '../../config.js';
+import { DomainError } from '../../domain/errors.js';
+import type { ExecutionSession } from '@shos/shared';
+import type {
+  BridgeSessionStatus, CollectedResult, DispatchOutcome,
+  ExecutionBridge, StopOutcome,
+} from './bridge.js';
+
+interface DevinSessionDoc {
+  session_id?: string;
+  url?: string;
+  status?: string;
+  acus_consumed?: number;
+  pull_requests?: Array<{ pr_url?: string; url?: string; repo_name?: string }>;
+  title?: string;
+}
+
+interface DevinMessagesDoc {
+  items?: Array<{ message?: string; source?: string; created_at?: number }>;
+  end_cursor?: string;
+  has_next_page?: boolean;
+}
+
+const TERMINAL_OK = /^exit$|^exited$|completed|finished/;
+const TERMINAL_BAD = /error|suspended|terminated|expired|failed/;
+
+export class DevinBridge implements ExecutionBridge {
+  name = 'devin';
+  isDemo = false;
+
+  constructor(private cfg: ExecConfig) {}
+
+  private base(): string {
+    return (this.cfg.devinBaseUrl ?? 'https://api.devin.ai').replace(/\/$/, '');
+  }
+
+  private requireCreds(): { key: string; org: string } {
+    const key = this.cfg.devinApiKey;
+    const org = this.cfg.devinOrgId;
+    if (!key || !org) {
+      throw new DomainError('EXEC_BACKEND_UNAVAILABLE',
+        'Devin credentials not configured — set SHOS_EXEC_DEVIN_API_KEY and SHOS_EXEC_DEVIN_ORG_ID', 503);
+    }
+    return { key, org };
+  }
+
+  private async req<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const { key } = this.requireCreds();
+    let res: Response;
+    try {
+      res = await fetch(`${this.base()}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${key}`,
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(this.cfg.pollTimeoutMs + this.cfg.dispatchTimeoutMs),
+      });
+    } catch (e) {
+      throw new DomainError('EXEC_BACKEND_ERROR',
+        `devin request failed: ${(e as Error).message}`, 502);
+    }
+    if (res.status === 429) {
+      const retry = res.headers.get('retry-after');
+      throw new DomainError('EXEC_RATE_LIMITED',
+        `devin rate limited${retry ? ` — retry after ${retry}s` : ''}`, 429);
+    }
+    const text = await res.text();
+    let doc: Record<string, unknown> = {};
+    try { doc = text ? JSON.parse(text) : {}; } catch { /* non-JSON error body */ }
+    if (!res.ok) {
+      const detail = (doc.detail ?? doc.title ?? res.statusText) as string;
+      const code = (doc.error_code ?? `http_${res.status}`) as string;
+      throw new DomainError('EXEC_BACKEND_ERROR',
+        `devin ${code}: ${detail}`, res.status >= 500 ? 502 : 400);
+    }
+    return doc as T;
+  }
+
+  private sessionPath(org: string, id: string): string {
+    return `/v3/organizations/${encodeURIComponent(org)}/sessions/${encodeURIComponent(id)}`;
+  }
+
+  async dispatch(input: {
+    sessionId: string; title: string; instructions: string; projectDir: string;
+  }): Promise<DispatchOutcome> {
+    const { org } = this.requireCreds();
+    const body: Record<string, unknown> = {
+      prompt: input.instructions,
+      title: input.title.slice(0, 120),
+      tags: ['base-solutions', `session:${input.sessionId}`],
+    };
+    if (this.cfg.devinMaxAcu != null) body.max_acu_limit = this.cfg.devinMaxAcu;
+    // projectDir is a local path — meaningless to a cloud session. Devin
+    // targets repos via `repos` (host/repo names), which callers can't
+    // currently supply; the field stays unused rather than silently wrong.
+    const created = await this.req<DevinSessionDoc>(
+      'POST', `/v3/organizations/${encodeURIComponent(org)}/sessions`, body);
+    if (!created.session_id) {
+      throw new DomainError('EXEC_BACKEND_ERROR',
+        'devin session create returned no session_id', 502);
+    }
+    return {
+      dispatchId: created.session_id,      // devin-… session id
+      runId: created.url ?? null,          // session URL doubles as its locator
+      worktree: null,                      // cloud session — no local worktree
+      worktreeId: null,
+    };
+  }
+
+  async status(session: ExecutionSession): Promise<BridgeSessionStatus> {
+    if (!session.dispatchId) return 'unknown';
+    const { org } = this.requireCreds();
+    let doc: DevinSessionDoc;
+    try {
+      doc = await this.req<DevinSessionDoc>(
+        'GET', this.sessionPath(org, session.dispatchId));
+    } catch {
+      return 'unknown'; // transient lookup failure — keep last known state
+    }
+    const st = (doc.status ?? '').toLowerCase();
+    if (TERMINAL_OK.test(st)) return 'done';
+    if (TERMINAL_BAD.test(st)) return 'failed';
+    return 'running';
+  }
+
+  async collect(session: ExecutionSession): Promise<CollectedResult> {
+    const { org } = this.requireCreds();
+    if (!session.dispatchId) return { output: '', diffSummary: '' };
+
+    // Pull the chronological message log (a few pages is plenty for the
+    // result artifact; the full log stays in Devin).
+    const lines: string[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 5; page++) {
+      const q = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+      const msgs = await this.req<DevinMessagesDoc>(
+        'GET', `${this.sessionPath(org, session.dispatchId)}/messages${q}`);
+      for (const m of msgs.items ?? []) {
+        if (m.message) lines.push(`[${m.source ?? '?'}] ${m.message}`);
+      }
+      if (!msgs.has_next_page || !msgs.end_cursor) break;
+      cursor = msgs.end_cursor;
+    }
+    const output = lines.join('\n').slice(-24_000);
+
+    // Pull requests are the honest "diff" a cloud session can report.
+    let diffSummary = '';
+    try {
+      const doc = await this.req<DevinSessionDoc>(
+        'GET', this.sessionPath(org, session.dispatchId));
+      const prs = (doc.pull_requests ?? [])
+        .map(p => p.pr_url ?? p.url).filter(Boolean);
+      if (prs.length) diffSummary = `Pull requests:\n${prs.join('\n')}`;
+      if (doc.acus_consumed != null) {
+        diffSummary += `${diffSummary ? '\n' : ''}ACU consumed: ${doc.acus_consumed}`;
+      }
+    } catch { /* session doc lookup is best-effort */ }
+    return { output, diffSummary };
+  }
+
+  /** ACU actually consumed — an ACTUAL metric from the session doc. */
+  async usage(session: ExecutionSession): Promise<{ acus: number | null }> {
+    if (!session.dispatchId) return { acus: null };
+    const { org } = this.requireCreds();
+    try {
+      const doc = await this.req<DevinSessionDoc>(
+        'GET', this.sessionPath(org, session.dispatchId));
+      return { acus: doc.acus_consumed ?? null };
+    } catch {
+      return { acus: null };
+    }
+  }
+
+  /** Follow-up instruction into a running session. */
+  async sendMessage(session: ExecutionSession, message: string): Promise<void> {
+    const { org } = this.requireCreds();
+    if (!session.dispatchId) {
+      throw new DomainError('EXEC_STATE', 'session has no Devin session id', 409);
+    }
+    await this.req('POST',
+      `${this.sessionPath(org, session.dispatchId)}/messages`, { message });
+  }
+
+  /** DELETE is confirmed termination — a failure means we can't prove it
+   *  stopped, so the caller records 'abandoned', never 'stopped'. */
+  async stop(session: ExecutionSession): Promise<StopOutcome> {
+    if (!session.dispatchId) return 'stopped';
+    const { org } = this.requireCreds();
+    try {
+      await this.req('DELETE', this.sessionPath(org, session.dispatchId));
+      return 'stopped';
+    } catch {
+      return 'abandoned';
+    }
+  }
+}

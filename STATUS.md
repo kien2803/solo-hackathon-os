@@ -2,7 +2,7 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-21 (Blueprint V1 — Phase 1 done, Phase 2 next)
+> Last updated: 2026-12-21 (Blueprint V1 — Phases 0–4 done, Phase 5 next)
 
 ## Where we are
 
@@ -14,11 +14,37 @@
 **M11 — Research Intelligence ✅** · **M12 — Build & Verify ✅** ·
 **M13 — Founder Command Center ✅**
 
-**Blueprint V1 (docs/BLUEPRINT_V1.md): Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ · Phase 3 ✅** ·
-Phases 4–6 pending (Devin+usage, workspace, regression).
+**Blueprint V1 (docs/BLUEPRINT_V1.md): Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ ·
+Phase 3 ✅ · Phase 4 ✅** · Phases 5–6 pending (workspace, regression).
 
-Verified working: 118 tests green (21 `shared` + 93 `server` + 4 `web`),
+Verified working: 125 tests green (21 `shared` + 100 `server` + 4 `web`),
 typecheck + build clean.
+
+**Phase 4 — Devin & Usage:**
+
+- `DevinBridge` (`runtime/exec/devin.ts`) — verified Devin API **v3**
+  contract: `POST/GET/DELETE /v3/organizations/{org}/sessions`, message
+  list + send. Session id → `dispatch_id`, session URL → `run_id`.
+  Terminal statuses `exit|error|suspended`; PR list is the honest
+  diff substitute; terminate→'stopped' vs failure→'abandoned' (same
+  honesty rule as Orca). Credentials stay server-side:
+  `SHOS_EXEC_DEVIN_API_KEY` / `_ORG_ID` / `_BASE_URL` / `_MAX_ACU`.
+- **Billed sessions need Founder confirmation**: `delegate()` rejects
+  `backend=devin` without `confirmed:true` (409 `CONFIRMATION_REQUIRED`);
+  UI confirm dialog passes it; agent-initiated delegation can't.
+- `usage_records` + `budget_policies` (migration v11) — append-only
+  ledger records every LLM call (engine, chat, reporter) and execution
+  session (`session_count`, `devin_acu` from `acus_consumed`).
+  `metric_source` labels **actual / estimated / unavailable** — demo
+  provider figures are 'estimated' and never pass as consumption.
+- `BudgetGuard` — per-agent / per-task / per-project token+cost limits,
+  max concurrent Devin sessions; only **actual** metrics count.
+  `BUDGET_EXCEEDED` → 429.
+- `/api/projects/:id/usage` (records+policies+summary),
+  `POST/DELETE /api/usage/policies`, `POST /api/executions/:id/message`;
+  `/api/executions/config` exposes `devinConfigured` (never the key).
+- Web: `/usage` page (summary cards, policy CRUD, labelled records) +
+  Usage nav item; TaskModal delegate flow gained the Devin confirmation.
 
 **Phase 3 — Team Collaboration:**
 
@@ -294,7 +320,7 @@ hardening.
 ```bash
 cd "solo-hackathon-os"
 npm install            # if needed
-npm test               # expect 96 green (21 shared + 71 server + 4 web)
+npm test               # expect 125 green (21 shared + 100 server + 4 web)
 npm run dev:server     # API → http://127.0.0.1:3210
 npm run dev:web        # UI  → http://localhost:5173
 ```

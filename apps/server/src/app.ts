@@ -16,6 +16,7 @@ import { registerRunRoutes } from './routes/runs.js';
 import { registerSkillRoutes } from './routes/skills.js';
 import { registerConversationRoutes } from './routes/conversations.js';
 import { registerTeamRoutes } from './routes/team.js';
+import { registerUsageRoutes } from './routes/usage.js';
 import type { ExecConfig, LlmConfig, SearchConfig } from './config.js';
 import type { LLMProvider } from './runtime/providers/types.js';
 import type { ExecutionBridge } from './runtime/exec/bridge.js';
@@ -68,6 +69,7 @@ export function buildApp(
   registerSkillRoutes(app, services);
   registerConversationRoutes(app, services);
   registerTeamRoutes(app, services);
+  registerUsageRoutes(app, services);
 
   app.addHook('onClose', async () => { db.close(); });
   return app;

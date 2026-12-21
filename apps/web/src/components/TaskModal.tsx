@@ -79,7 +79,22 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
   const delegate = async () => {
     setBusy(true); setErr('');
     try {
-      await api.delegateTask(task!.id);
+      // Billed backends need a visible Founder confirmation before the
+      // session can start (Blueprint §3.5) — the server enforces it too.
+      const cfg = await api.execConfig();
+      let confirmed = false;
+      if (cfg.backend === 'devin') {
+        if (!cfg.devinConfigured) {
+          setErr('Devin backend selected but credentials are not configured on the server.');
+          setBusy(false);
+          return;
+        }
+        confirmed = window.confirm(
+          `Start a billed Devin session for "${task!.title}"?` +
+          (cfg.devinMaxAcu ? `\nACU cap: ${cfg.devinMaxAcu}` : '\nNo ACU cap configured.'));
+        if (!confirmed) { setBusy(false); return; }
+      }
+      await api.delegateTask(task!.id, undefined, confirmed);
       await refreshProject();
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : String(e));

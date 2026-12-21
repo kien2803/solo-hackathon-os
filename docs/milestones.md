@@ -363,11 +363,16 @@ governed by the existing run/review flow; 6 new tests green.
 meaningful activity in plain language; Founder decides handoff
 acceptance; 5 new tests green.
 
-## Phase 4 — Devin & Usage (planned)
+## Phase 4 — Devin & Usage (done)
 
-Devin v3 adapter (session create/poll/messages/terminate; credentials
-server-side; billed sessions need explicit approval); `usage_records`
-ledger + `budget_policies`; actual vs estimated vs unavailable metrics.
+DevinBridge verified against the Devin API v3 docs (session create /
+get / messages / send / terminate; ACU billing via `acus_consumed`).
+Confirmation-gated delegate for billed backends, `usage_records` +
+`budget_policies` (migration v11), BudgetGuard, `/usage` page.
+
+**DoD:** billed sessions need explicit Founder confirmation; the ledger
+labels actual / estimated / unavailable honestly; the budget guard
+rejects exceeded policies with 429; 7 new tests green.
 
 ## Phase 5 — Professional Workspace (planned)
 

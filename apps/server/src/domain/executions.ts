@@ -8,7 +8,10 @@ import type { TaskService } from './tasks.js';
 import type { ArtifactManager } from './artifacts.js';
 import type { EvidenceService } from './evidence.js';
 import type { ExecutionBridge } from '../runtime/exec/bridge.js';
+import type { DevinBridge } from '../runtime/exec/devin.js';
 import type { ExecConfig } from '../config.js';
+import type { UsageLedger } from '../usage/ledger.js';
+import type { BudgetGuard } from '../usage/budget-guard.js';
 
 interface SessionRow {
   id: string; project_id: string; task_id: string | null; agent_id: string;
@@ -59,6 +62,8 @@ export class ExecutionService {
     private evidence: EvidenceService,
     private bridge: ExecutionBridge,
     private cfg: ExecConfig,
+    private usage?: UsageLedger,
+    private budget?: BudgetGuard,
   ) {}
 
   list(projectId: string): ExecutionSession[] {
@@ -90,10 +95,21 @@ export class ExecutionService {
    */
   async delegate(input: {
     projectId: string; taskId?: string; agentId: string;
-    instructions: string; workdir?: string;
+    instructions: string; workdir?: string; confirmed?: boolean;
   }, actor: string): Promise<ExecutionSession> {
     if (!input.instructions.trim()) {
       throw new DomainError('BAD_INPUT', 'delegation instructions are required');
+    }
+    // Blueprint V1 §3.5: a billed Devin session needs a visible Founder
+    // confirmation and passes the budget guard before it can start.
+    if (this.bridge.name === 'devin') {
+      if (!input.confirmed) {
+        throw new DomainError('CONFIRMATION_REQUIRED',
+          'starting a billed Devin session requires explicit Founder confirmation', 409);
+      }
+      this.budget?.checkDevinSession({
+        projectId: input.projectId, acuLimit: this.cfg.devinMaxAcu ?? undefined,
+      });
     }
     if (input.taskId) {
       const existing = this.activeForTask(input.taskId);
@@ -128,6 +144,13 @@ export class ExecutionService {
         runId: outcome.runId,
         worktree: outcome.worktree,
         worktreeId: outcome.worktreeId,
+      });
+      // Ledger: one real session started — an actual, countable metric.
+      this.usage?.record({
+        projectId: input.projectId, agentId: input.agentId,
+        taskId: input.taskId ?? null, executionSessionId: id,
+        provider: this.bridge.name, kind: 'session_count',
+        units: 1, metricSource: 'actual',
       });
     } catch (e) {
       // Dispatch failure is a real outcome, not a hidden one — mark the
@@ -184,6 +207,7 @@ export class ExecutionService {
     }
 
     const { output, diffSummary } = await this.bridge.collect(s);
+    await this.recordProviderUsage(s);
     const demoLabel = this.bridge.isDemo
       ? '> ⚠️ DEMO EXECUTION — simulated by the demo backend, not a real coding agent.\n\n'
       : '';
@@ -276,6 +300,7 @@ export class ExecutionService {
     // terminal died; 'abandoned' = fenced only — the process may still be
     // running. Never report an unconfirmed stop as confirmed.
     const outcome = await this.bridge.stop(s);
+    await this.recordProviderUsage(s);
     this.patch(id, { status: 'cancelled' });
     const confirmed = outcome === 'stopped';
     this.events.append(s.projectId, 'execution.cancelled', actor,
@@ -284,6 +309,23 @@ export class ExecutionService {
         : `Execution session ${id} cancelled — worker abandoned (stop unconfirmed, process may still be running)`,
       { taskId: s.taskId, data: { sessionId: id, stopOutcome: outcome } });
     return this.get(id);
+  }
+
+  /**
+   * Record provider-reported consumption when a session settles. ACU is
+   * an ACTUAL metric only when Devin reports a number — if the read fails
+   * we record 'unavailable' rather than fabricating a figure.
+   */
+  private async recordProviderUsage(s: ExecutionSession): Promise<void> {
+    if (!this.usage || this.bridge.name !== 'devin') return;
+    const { acus } = await (this.bridge as DevinBridge).usage(s);
+    this.usage.record({
+      projectId: s.projectId, agentId: s.agentId, taskId: s.taskId,
+      executionSessionId: s.id,
+      provider: 'devin', kind: 'devin_acu',
+      units: acus,
+      metricSource: acus != null ? 'actual' : 'unavailable',
+    });
   }
 
   private safeTaskTitle(taskId: string): string {

@@ -10,6 +10,8 @@ import type { TaskService } from '../domain/tasks.js';
 import type { ArtifactManager } from '../domain/artifacts.js';
 import type { SkillResolver } from '../skills/resolver.js';
 import type { LLMProvider } from '../runtime/providers/types.js';
+import type { UsageLedger } from '../usage/ledger.js';
+import type { BudgetGuard } from '../usage/budget-guard.js';
 import { buildChatMessages } from './context.js';
 
 // ConversationService — persistent Founder↔agent chat (Blueprint Phase 2).
@@ -58,6 +60,8 @@ export class ConversationService {
     private artifacts: ArtifactManager,
     private skillResolver: SkillResolver,
     private provider: LLMProvider,
+    private usage?: UsageLedger,
+    private budget?: BudgetGuard,
   ) {}
 
   create(input: { projectId: string; agentId: string; title?: string }, actor = 'human'): Conversation {
@@ -131,13 +135,27 @@ export class ConversationService {
 
     let reply: ConversationMessage;
     try {
+      this.budget?.checkLlmSpend({ projectId: conv.projectId, agentId: agent.id });
       const resp = await this.provider.generate({ messages, tools: [] });
+      this.usage?.record({
+        projectId: conv.projectId, agentId: agent.id, conversationId,
+        provider: this.provider.name, model: this.provider.model,
+        kind: 'llm_tokens',
+        inputTokens: resp.usage?.promptTokens ?? null,
+        outputTokens: resp.usage?.completionTokens ?? null,
+        metricSource: resp.usage
+          ? (this.provider.isDemo ? 'estimated' : 'actual')
+          : 'unavailable',
+      });
       reply = this.append(conversationId, 'agent', resp.content, {
         skills: resolved.skillIds,
         usage: resp.usage ?? null,
         provider: this.provider.name + (this.provider.isDemo ? ' (DEMO)' : ''),
       });
     } catch (e) {
+      // Budget/policy errors are real failures the Founder must see — let
+      // them surface as API errors, not silent thread messages.
+      if (e instanceof DomainError) throw e;
       // Provider failures get an honest system message in the thread, not
       // a fabricated agent reply.
       reply = this.append(conversationId, 'system',

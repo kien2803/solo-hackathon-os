@@ -13,6 +13,8 @@ import type { WorkspaceManager } from '../workspace/workspace.js';
 import type { ResearchProvider } from './research.js';
 import type { SkillResolver } from '../skills/resolver.js';
 import type { HandoffService } from '../team/handoffs.js';
+import type { UsageLedger } from '../usage/ledger.js';
+import type { BudgetGuard } from '../usage/budget-guard.js';
 import { executeTool, toolDefinitionsByName } from './tools.js';
 import type { ToolResult } from './tools.js';
 import { buildRunContext } from './context.js';
@@ -32,6 +34,10 @@ export interface RunnerDeps {
   research: ResearchProvider;
   skills: SkillResolver;
   handoffs: HandoffService;
+  /** Phase 4: optional usage ledger — LLM calls are recorded when set. */
+  usage?: UsageLedger;
+  /** Phase 4: optional budget guard — checked before each LLM call. */
+  budget?: BudgetGuard;
 }
 
 // Every execution is bounded — no unbounded agent loops.
@@ -190,12 +196,27 @@ export class AgentRunner {
           iteration: iterations, messageCount: messages.length,
           relatedArtifacts: prepared.relatedArtifacts,
         });
+        s.budget?.checkLlmSpend({
+          projectId: task.projectId, agentId: agent.id, taskId: task.id,
+        });
         const resp = await this.generate(messages, tools);
         step('llm_response', {
           iteration: iterations,
           toolCalls: resp.toolCalls.map(t => t.name),
           usage: resp.usage ?? null,
           contentPreview: resp.content.slice(0, 200),
+        });
+        // Ledger: per-call token usage. Demo-provider numbers are labelled
+        // 'estimated' — a simulator's figures are stand-ins, not actuals.
+        s.usage?.record({
+          projectId: task.projectId, agentId: agent.id, taskId: task.id,
+          provider: this.provider.name, model: this.provider.model,
+          kind: 'llm_tokens',
+          inputTokens: resp.usage?.promptTokens ?? null,
+          outputTokens: resp.usage?.completionTokens ?? null,
+          metricSource: resp.usage
+            ? (this.provider.isDemo ? 'estimated' : 'actual')
+            : 'unavailable',
         });
         messages.push({ role: 'assistant', content: resp.content, toolCalls: resp.toolCalls });
 

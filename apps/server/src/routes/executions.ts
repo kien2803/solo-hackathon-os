@@ -13,22 +13,28 @@ export function registerExecutionRoutes(app: FastifyInstance, s: Services): void
   app.get('/api/executions/:id', async req =>
     s.executions.refresh((req.params as { id: string }).id));
 
-  // Human-initiated delegation — same service the agent tool uses.
+  // Human-initiated delegation — same service the agent tool uses. For
+  // billed backends (`devin`) the body must carry `confirmed: true` —
+  // the visible execution confirmation the blueprint requires.
   app.post('/api/tasks/:id/delegate', {
     schema: {
       body: {
         type: 'object',
-        properties: { instructions: { type: 'string' } },
+        properties: {
+          instructions: { type: 'string' },
+          confirmed: { type: 'boolean' },
+        },
         additionalProperties: false,
       },
     },
   }, async (req, reply) => {
     const task = s.tasks.get((req.params as { id: string }).id); // 404
-    const instructions = (req.body as { instructions?: string } | null)?.instructions?.trim()
+    const body = req.body as { instructions?: string; confirmed?: boolean } | null;
+    const instructions = body?.instructions?.trim()
       || `${task.title}\n\n${task.description}`.trim();
     const session = await s.executions.delegate({
       projectId: task.projectId, taskId: task.id,
-      agentId: 'human', instructions,
+      agentId: 'human', instructions, confirmed: body?.confirmed === true,
     }, 'human');
     reply.code(201);
     return session;
@@ -61,11 +67,36 @@ export function registerExecutionRoutes(app: FastifyInstance, s: Services): void
   app.post('/api/executions/:id/cancel', async req =>
     s.executions.cancel((req.params as { id: string }).id, 'human'));
 
+  // Follow-up instruction into a live Devin session (billed backend only —
+  // other bridges reject with a clear error).
+  app.post('/api/executions/:id/message', {
+    schema: {
+      body: {
+        type: 'object',
+        required: ['message'],
+        properties: { message: { type: 'string', minLength: 1 } },
+        additionalProperties: false,
+      },
+    },
+  }, async req => {
+    const session = s.executions.get((req.params as { id: string }).id);
+    if (!('sendMessage' in s.bridge)) {
+      throw new DomainError('EXEC_BACKEND_ERROR',
+        `backend '${s.bridge.name}' does not support session messages`, 400);
+    }
+    await (s.bridge as { sendMessage(s: unknown, m: string): Promise<void> })
+      .sendMessage(session, (req.body as { message: string }).message);
+    return { ok: true };
+  });
+
   // Surface the exec backend + verify allowlist so the UI can explain
-  // what's available without leaking internals.
+  // what's available without leaking internals (credentials never leave
+  // the server — only whether they're configured).
   app.get('/api/executions/config', async () => ({
     backend: s.bridge.name,
     demo: s.bridge.isDemo,
     verifyCommands: s.execConfig?.verifyCommands ?? [],
+    devinConfigured: Boolean(s.execConfig?.devinApiKey && s.execConfig?.devinOrgId),
+    devinMaxAcu: s.execConfig?.devinMaxAcu ?? null,
   }));
 }

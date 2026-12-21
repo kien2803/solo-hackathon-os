@@ -8,6 +8,7 @@ import type { ExecutionService } from '../domain/executions.js';
 import type { HandoffService } from './handoffs.js';
 import type { TeamBoard } from './board.js';
 import type { LLMProvider } from '../runtime/providers/types.js';
+import type { UsageLedger } from '../usage/ledger.js';
 import { DomainError } from '../domain/errors.js';
 
 // TeamReporter — read-only system service (Blueprint 3.3). It is NOT an
@@ -80,9 +81,25 @@ export class TeamReporter {
       events: EventLog; agents: AgentRegistry; tasks: TaskService;
       artifacts: ArtifactManager; approvals: ApprovalManager;
       executions: ExecutionService; handoffs: HandoffService;
+      usage?: UsageLedger;
     },
     private provider: LLMProvider,
   ) {}
+
+  /** Ledger bookkeeping shared by report() and answer(). */
+  private record(resp: { usage?: { promptTokens: number; completionTokens: number } },
+    projectId: string): void {
+    this.deps.usage?.record({
+      projectId, agentId: 'system:reporter',
+      provider: this.provider.name, model: this.provider.model,
+      kind: 'llm_tokens',
+      inputTokens: resp.usage?.promptTokens ?? null,
+      outputTokens: resp.usage?.completionTokens ?? null,
+      metricSource: resp.usage
+        ? (this.provider.isDemo ? 'estimated' : 'actual')
+        : 'unavailable',
+    });
+  }
 
   /** On-demand aggregated report in the five-section format. */
   async report(projectId: string, language = 'vi'): Promise<TeamMessage> {
@@ -97,6 +114,7 @@ export class TeamReporter {
       ],
       tools: [],
     });
+    this.record(resp, projectId);
     const label = this.provider.isDemo ? '[DEMO] ' : '';
     return this.board.post(projectId, 'reporter', 'system:reporter',
       `${label}${resp.content}`, { eventType: 'report' });
@@ -119,6 +137,7 @@ export class TeamReporter {
       ],
       tools: [],
     });
+    this.record(resp, projectId);
     const label = this.provider.isDemo ? '[DEMO] ' : '';
     return this.board.post(projectId, 'reporter', 'system:reporter',
       `${label}${resp.content}`, { eventType: 'answer' });

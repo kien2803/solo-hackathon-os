@@ -21,10 +21,11 @@ export interface LlmConfig {
 }
 
 // M10: how task handoffs reach an external coding agent.
-// backend: 'orca' (real Orca workers via the CLI) | 'demo' (labelled
-// simulated result, no code touched) | 'disabled' (always fails).
+// backend: 'orca' (real Orca workers via the CLI) | 'devin' (Devin API v3
+// cloud sessions, billed in ACU) | 'demo' (labelled simulated result, no
+// code touched) | 'disabled' (always fails).
 export interface ExecConfig {
-  backend: 'orca' | 'demo' | 'disabled';
+  backend: 'orca' | 'devin' | 'demo' | 'disabled';
   orcaBin: string;
   orcaAgent: string;
   /** Repo selector for worker worktrees — default: the repo the server runs in. */
@@ -33,6 +34,12 @@ export interface ExecConfig {
   pollTimeoutMs: number;
   verifyCommands: string[];
   verifyTimeoutMs: number;
+  // Devin v3 — server-side credentials only, never shipped to the client.
+  devinApiKey: string | null;
+  devinOrgId: string | null;
+  devinBaseUrl: string;
+  /** Per-session ACU cap (max_acu_limit); null = uncapped by us. */
+  devinMaxAcu: number | null;
 }
 
 // M11: external research provider. Same pattern as the LLM provider:
@@ -59,7 +66,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       model: env.SHOS_LLM_MODEL ?? null,
     },
     exec: {
-      backend: ['orca', 'demo', 'disabled'].includes(backend) ? backend : 'demo',
+      backend: ['orca', 'devin', 'demo', 'disabled'].includes(backend) ? backend : 'demo',
       orcaBin: env.SHOS_EXEC_ORCA_BIN ?? 'orca',
       orcaAgent: env.SHOS_EXEC_ORCA_AGENT ?? 'codex',
       orcaRepo: env.SHOS_EXEC_ORCA_REPO ?? repoRoot,
@@ -68,6 +75,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       verifyCommands: (env.SHOS_VERIFY_CMDS ?? DEFAULT_VERIFY_CMDS)
         .split(',').map(s => s.trim()).filter(Boolean),
       verifyTimeoutMs: Number(env.SHOS_VERIFY_TIMEOUT_MS ?? 300_000),
+      devinApiKey: env.SHOS_EXEC_DEVIN_API_KEY ?? null,
+      devinOrgId: env.SHOS_EXEC_DEVIN_ORG_ID ?? null,
+      devinBaseUrl: env.SHOS_EXEC_DEVIN_BASE_URL ?? 'https://api.devin.ai',
+      devinMaxAcu: env.SHOS_EXEC_DEVIN_MAX_ACU != null
+        ? Number(env.SHOS_EXEC_DEVIN_MAX_ACU) : null,
     },
     search: {
       provider: env.SHOS_SEARCH_PROVIDER ?? null,

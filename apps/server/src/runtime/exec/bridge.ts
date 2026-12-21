@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { ExecConfig } from '../../config.js';
 import { DomainError } from '../../domain/errors.js';
 import type { ExecutionSession } from '@shos/shared';
+import { DevinBridge } from './devin.js';
 
 // ExecutionBridge — how a task handoff reaches a real coding agent.
 // The bridge is invoked by the SERVER (never by agents directly): agents
@@ -377,5 +378,10 @@ export class DisabledExecutionBridge implements ExecutionBridge {
 export function resolveExecutionBridge(cfg: ExecConfig): ExecutionBridge {
   if (cfg.backend === 'demo') return new DemoExecutionBridge();
   if (cfg.backend === 'disabled') return new DisabledExecutionBridge();
+  if (cfg.backend === 'devin') {
+    // Lazy import keeps the adapter self-contained; credentials are checked
+    // at dispatch time so a missing key fails as EXEC_BACKEND_UNAVAILABLE.
+    return new DevinBridge(cfg);
+  }
   return new OrcaBridge(cfg);
 }

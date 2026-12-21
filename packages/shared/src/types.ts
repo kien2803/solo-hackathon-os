@@ -365,3 +365,40 @@ export interface TeamMessage {
   refs: { handoffId?: string; taskId?: string; eventType?: string };
   createdAt: string;
 }
+
+// ── Usage & budget (Blueprint V1 Phase 4) ───────────────────────────────────
+// The ledger records what the provider actually reported (actual), a
+// computed estimate only when the pricing basis is known (estimated), or
+// marks the metric unavailable — estimates are never labelled actual.
+
+export type MetricSource = 'actual' | 'estimated' | 'unavailable';
+export type UsageKind = 'llm_tokens' | 'devin_acu' | 'session_count';
+
+export interface UsageRecord {
+  id: string;
+  projectId: string | null;
+  agentId: string | null;
+  conversationId: string | null;
+  taskId: string | null;
+  executionSessionId: string | null;
+  provider: string;
+  model: string | null;
+  kind: UsageKind;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  /** Provider-specific units — ACU for Devin. */
+  units: number | null;
+  metricSource: MetricSource;
+  /** Only when a pricing basis is known — never fabricated. */
+  costEstimate: number | null;
+  createdAt: string;
+}
+
+export interface BudgetPolicy {
+  id: string;
+  scope: 'agent' | 'task' | 'project' | 'devin_sessions';
+  scopeId: string;
+  metric: 'total_tokens' | 'acus' | 'sessions' | 'cost';
+  maxValue: number;
+  createdAt: string;
+}

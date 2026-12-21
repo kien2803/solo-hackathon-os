@@ -33,6 +33,8 @@ Write a short plain-language report using EXACTLY these five sections:
 Rules:
 - Write for a non-specialist founder; explain technical issues plainly.
 - Base everything on the supplied facts — never invent progress.
+- When ACU figures appear, say them plainly — "Builder used 3.2 ACU,
+  18.6 left" — and never present reserved or unavailable numbers as spent.
 - Keep each section to 1-3 short lines; leave a section as "(none)" if empty.
 - End with a compact "Technical details" block (≤10 lines) only if needed.`;
 
@@ -40,6 +42,7 @@ function gatherFacts(s: {
   events: EventLog; agents: AgentRegistry; tasks: TaskService;
   artifacts: ArtifactManager; approvals: ApprovalManager;
   executions: ExecutionService; handoffs: HandoffService;
+  usage?: UsageLedger; budget?: BudgetGuard;
 }, projectId: string): string {
   const tasks = s.tasks.list(projectId);
   const pending = s.approvals.list(projectId).filter(a => a.status === 'pending');
@@ -63,6 +66,33 @@ function gatherFacts(s: {
   }
   if (sessions.length) {
     lines.push(`Active execution sessions: ${sessions.map(e => `${e.id} (${e.status}, ${e.backend})`).join(', ')}`);
+  }
+  // Devin-agent-runtime: founder-facing reports include quota truth —
+  // actual ACU consumed per agent and the internal budget each was given.
+  // The Devin account's own quota is NOT exposed by the API, so it is
+  // reported as internal allocation, never invented.
+  if (s.usage) {
+    const total = s.usage.sum({ projectId, kind: 'devin_acu' });
+    if (total.count) {
+      lines.push(`Devin ACU consumed (actual, all sessions): ${total.units}`);
+    }
+    const held = s.usage.reservedSum({ projectId, kind: 'devin_acu' });
+    if (held.units) {
+      lines.push(`Devin ACU reserved by in-flight sessions: ${held.units}`);
+    }
+    const acuPolicies = s.usage.listPolicies()
+      .filter(p => p.scope === 'agent' && p.metric === 'acus');
+    for (const a of agents) {
+      const used = s.usage.sum({ projectId, agentId: a.id, kind: 'devin_acu' }).units;
+      const alloc = acuPolicies.filter(p => p.scopeId === a.id)
+        .reduce((n, p) => n + p.maxValue, 0);
+      const resv = s.usage.reservedSum({ projectId, agentId: a.id, kind: 'devin_acu' }).units;
+      if (used || resv || alloc) {
+        lines.push(`Agent ${a.id} ACU: used ${used}` +
+          (resv ? `, reserved ${resv}` : '') +
+          (alloc ? `, budget ${alloc} (remaining ${alloc - used - resv})` : ' (no budget set)'));
+      }
+    }
   }
   const pendingHandoffs = handoffs.filter(h => h.status === 'pending');
   if (pendingHandoffs.length) {

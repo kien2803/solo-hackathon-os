@@ -2,7 +2,7 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-21 (Devin-agent-runtime — Phases A–C done)
+> Last updated: 2026-12-21 (Devin-agent-runtime — ALL PHASES DONE)
 
 ## Where we are
 
@@ -22,7 +22,7 @@
 
 **Devin-agent-runtime (Devin as primary execution engine):**
 **Phase A ✅** (backend core) · **Phase B ✅** (run engine) ·
-**Phase C ✅** (settle reports + UI) · Phase D (docs/final checks) pending
+**Phase C ✅** (settle reports + UI) · **Phase D ✅** (docs + tests)
 
 **Phase A — backend core:**
 
@@ -69,6 +69,21 @@
   (allocated/used/reserved/remaining, sessions, task counts, low flag).
 - `Dashboard`: Execution setup card — project backend select, repo
   register form (git_remote/local_path), devin connection status.
+
+**Phase D — reporter, docs, acceptance tooling:**
+
+- `TeamReporter.gatherFacts` now feeds per-agent ACU truth (used /
+  reserved / allocated / remaining) into the five-section report;
+  prompt rule: state ACU plainly, never present reserved as spent.
+- `apps/server/scripts/devin-smoke.mjs` — gated manual real-Devin
+  acceptance run (`SHOS_DEVIN_SMOKE_CONFIRM=I_ACCEPT_ACU_SPEND`,
+  `SHOS_DEVIN_SMOKE_REPO=owner/repo` + real creds). NOT run — no
+  credentials in this environment.
+- README: run-engine section, per-agent ACU allocation,
+  `SHOS_EXEC_*` env docs, devin-smoke instructions, 164-test count.
+- `devin-runtime.test.ts` — 7 tests (session tags/repo, collect→
+  artifact→actual ACU, per-agent budget isolation, restart resume,
+  honest failure, unknown-engine 400, usage endpoint).
 
 **Phase 10 — Operational Quality:**
 
@@ -485,6 +500,12 @@ hardening.
 
 ## What's next (see `docs/milestones.md`)
 
+- [ ] Founder-side Devin setup: set `SHOS_EXEC_DEVIN_API_KEY/_ORG_ID`,
+      register each project's `git_remote` repo on the Dashboard,
+      allocate per-agent ACU budgets on the Usage page, set
+      `SHOS_EXEC_BACKEND=devin` (or per-project `execBackend`).
+- [ ] Manual real-Devin acceptance run — `devin-smoke.mjs` with
+      `SHOS_DEVIN_SMOKE_CONFIRM=I_ACCEPT_ACU_SPEND` (spends real ACU).
 - [ ] Real run-through: set `SHOS_EXEC_BACKEND=orca` + `SHOS_LLM_*`,
       hand a builder task to an Orca worker, collect + verify + approve.
 - [ ] Provider config polish, request observability, rate limits, error UX.
@@ -496,7 +517,7 @@ hardening.
 ```bash
 cd "solo-hackathon-os"
 npm install            # if needed
-npm test               # expect 130 green (21 shared + 105 server + 4 web)
+npm test               # expect 164 green (21 shared + 139 server + 4 web)
 npm run dev:server     # API → http://127.0.0.1:3210
 npm run dev:web        # UI  → http://localhost:5173
 ```

@@ -51,6 +51,19 @@ hackathon track; now a general operating system for a one-person AI team.
   against the wrong repo.
 - **Execution routing** — per-call backend → `projects.exec_backend` →
   global default; the session always continues on its stamped backend.
+- **Run engine selection** (`POST /api/tasks/:id/run {engine}`) — `llm`
+  is the in-process reasoning loop for light work; a backend name
+  (`devin`, `orca`) drives a real external session end-to-end
+  (delegate → poll → collect → review gate). Only real backends
+  auto-promote to the default; `demo` keeps the honestly-labelled
+  LLM loop. Failures never fall back to demo — the run is marked
+  `failed` with the engine it actually used.
+- **Per-agent Devin sessions** — backend runs carry the agent's own
+  identity, skill instructions, task and context into the session
+  prompt; sessions are tagged `agent:`/`project:`/`task:`/`repo:` and
+  bound to the project's registered `git_remote` repo (`repos` field,
+  verified against Devin API v3). Runs linked to live sessions resume
+  automatically after a server restart.
 - **Three backends** (`SHOS_EXEC_BACKEND`):
   - `orca` — local workers via the verified Orca CLI contract
     (run → task → worker, confirmed vs abandoned stops).
@@ -70,7 +83,17 @@ hackathon track; now a general operating system for a one-person AI team.
 - **Budget guard** — per-agent / per-task / per-project token and cost
   caps plus a max-concurrent-Devin-sessions policy. Breaches return 429
   `BUDGET_EXCEEDED`. Only *actual* metrics count.
-- **Usage page** — summary cards, policy CRUD, per-record source labels.
+- **Per-agent ACU allocation** — Devin account quota is shared; Solo
+  Hackathon OS slices it into internal per-agent budgets
+  (`scope:'agent'`, `metric:'acus'`). Three tiers — global, project,
+  agent — are checked before every session and clamp its
+  `max_acu_limit`; ACU is reserved before dispatch and reconciled to
+  provider-confirmed actuals on settle. `GET /api/usage/agents` reports
+  allocated/used/reserved/remaining per agent; `GET /api/usage/devin`
+  shows account-vs-internal honestly (the API exposes no account quota
+  — we never fabricate one).
+- **Usage page** — summary cards, policy CRUD, per-record source labels,
+  the Devin account-vs-internal panel and the per-agent ACU table.
 
 ### Professional workspace
 - **Studio** (`/studio`) — three panels: sessions + tasks navigation, a
@@ -227,6 +250,8 @@ Environment (all `SHOS_*`, see `apps/server/src/config.ts`):
 - `SHOS_EXEC_BACKEND` — `demo` (default) | `orca` | `devin` | `disabled`.
 - `SHOS_EXEC_ORCA_BIN / _AGENT / _REPO` — Orca worker settings.
 - `SHOS_EXEC_DEVIN_API_KEY / _ORG_ID / _BASE_URL / _MAX_ACU` — Devin v3.
+- `SHOS_EXEC_POLL_TIMEOUT_MS` — session status poll interval (default 15s).
+- `SHOS_EXEC_RUN_TIMEOUT_MS` — backend-run session bound (default 30min).
 - `SHOS_VERIFY_CMDS` — comma-separated verify allowlist.
 - `SHOS_SEARCH_PROVIDER=brave` + `SHOS_SEARCH_API_KEY` — real web research.
 - `SHOS_SEARCH_ALLOW_PRIVATE=1` — opt out of the SSRF guard (local corpora).
@@ -235,9 +260,19 @@ Environment (all `SHOS_*`, see `apps/server/src/config.ts`):
 ## Verify
 
 ```bash
-npm test           # 130 tests: shared + server + web
+npm test           # 164 tests: shared + server + web
 npm run typecheck  # tsc across all packages
 npm run build      # production build of the web app
+npm run smoke      # live HTTP smoke against a booted server (demo backend)
+```
+
+**Real-Devin acceptance run** (spends REAL ACU — manual, opt-in):
+
+```bash
+SHOS_EXEC_DEVIN_API_KEY=… SHOS_EXEC_DEVIN_ORG_ID=… \
+SHOS_DEVIN_SMOKE_REPO=owner/repo \
+SHOS_DEVIN_SMOKE_CONFIRM=I_ACCEPT_ACU_SPEND \
+node apps/server/scripts/devin-smoke.mjs
 ```
 
 ## Design docs

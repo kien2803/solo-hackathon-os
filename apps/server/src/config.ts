@@ -49,6 +49,9 @@ export interface SearchConfig {
   apiKey: string | null;
   fetchTimeoutMs: number;
   fetchMaxChars: number;
+  /** Operator escape hatch: allow research.fetch to reach private/local
+   *  addresses (default false — SSRF guard refuses them). */
+  allowPrivate: boolean;
 }
 
 const DEFAULT_VERIFY_CMDS = 'npm test,npm run typecheck,npm run build,git status --porcelain,git diff --stat';
@@ -86,6 +89,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       apiKey: env.SHOS_SEARCH_API_KEY ?? null,
       fetchTimeoutMs: Number(env.SHOS_SEARCH_FETCH_TIMEOUT_MS ?? 10_000),
       fetchMaxChars: Number(env.SHOS_SEARCH_FETCH_MAX_CHARS ?? 40_000),
+      allowPrivate: env.SHOS_SEARCH_ALLOW_PRIVATE === '1',
     },
     skillsDir: env.SHOS_SKILLS_DIR ?? path.join(repoRoot, 'skills'),
   };

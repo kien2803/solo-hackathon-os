@@ -121,10 +121,13 @@ export const api = {
   }) => patch<EvidenceItem>(`/api/evidence/${id}`, changes),
 
   // execution sessions (M10/M12)
-  delegateTask: (id: string, instructions?: string, confirmed?: boolean) =>
+  delegateTask: (id: string, instructions?: string, confirmed?: boolean,
+    repoId?: string, backend?: string) =>
     post<ExecutionSession>(`/api/tasks/${id}/delegate`, {
       ...(instructions ? { instructions } : {}),
       ...(confirmed ? { confirmed: true } : {}),
+      ...(repoId ? { repoId } : {}),
+      ...(backend ? { backend } : {}),
     }),
   listExecutions: (projectId: string) => get<ExecutionSession[]>(`/api/projects/${projectId}/executions`),
   getExecution: (id: string) => get<ExecutionSession>(`/api/executions/${id}`),
@@ -136,8 +139,16 @@ export const api = {
     post<{ ok: boolean }>(`/api/executions/${id}/message`, { message }),
   execConfig: () => get<{
     backend: string; demo: boolean; verifyCommands: string[];
+    backends?: { name: string; demo: boolean }[];
     devinConfigured?: boolean; devinMaxAcu?: number | null;
   }>('/api/executions/config'),
+
+  // repository registry (Phase 7) — sessions may only target these repos
+  listRepositories: (projectId: string) =>
+    get<import('@shos/shared').ProjectRepository[]>(`/api/projects/${projectId}/repositories`),
+  registerRepository: (projectId: string, input: {
+    name: string; kind: 'local_path' | 'git_remote'; locator: string; isDefault?: boolean;
+  }) => post<import('@shos/shared').ProjectRepository>(`/api/projects/${projectId}/repositories`, input),
 
   // agent chat (Phase 2)
   listConversations: (projectId: string) => get<Conversation[]>(`/api/projects/${projectId}/conversations`),

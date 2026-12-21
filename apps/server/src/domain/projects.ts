@@ -7,13 +7,14 @@ import type { WorkspaceManager } from '../workspace/workspace.js';
 
 interface ProjectRow {
   id: string; name: string; description: string; goal: string;
-  status: string; created_at: string; updated_at: string;
+  status: string; exec_backend: string; created_at: string; updated_at: string;
 }
 
 function toProject(r: ProjectRow): Project {
   return {
     id: r.id, name: r.name, description: r.description, goal: r.goal,
     status: r.status as Project['status'],
+    execBackend: r.exec_backend ?? '',
     createdAt: r.created_at, updatedAt: r.updated_at,
   };
 }
@@ -46,7 +47,7 @@ export class ProjectService {
     const project: Project = {
       id: newId('prj'), name: input.name.trim(),
       description: input.description ?? '', goal: input.goal ?? '',
-      status: 'active', createdAt: t, updatedAt: t,
+      status: 'active', execBackend: '', createdAt: t, updatedAt: t,
     };
     this.db.prepare(`
       INSERT INTO projects (id, name, description, goal, status, created_at, updated_at)
@@ -58,18 +59,23 @@ export class ProjectService {
     return project;
   }
 
-  update(id: string, patch: Partial<Pick<Project, 'name' | 'description' | 'goal' | 'status'>>, actor = 'human'): Project {
+  update(id: string, patch: Partial<Pick<Project, 'name' | 'description' | 'goal' | 'status' | 'execBackend'>>, actor = 'human'): Project {
     const project = this.get(id);
     if (patch.status && !['active', 'paused', 'archived'].includes(patch.status)) {
       throw new DomainError('BAD_STATUS', `Invalid project status '${patch.status}'`);
     }
     const next = { ...project, ...patch, id: project.id, updatedAt: now() };
     this.db.prepare(`
-      UPDATE projects SET name = ?, description = ?, goal = ?, status = ?, updated_at = ?
+      UPDATE projects SET name = ?, description = ?, goal = ?, status = ?, exec_backend = ?, updated_at = ?
       WHERE id = ?
-    `).run(next.name, next.description, next.goal, next.status, next.updatedAt, id);
+    `).run(next.name, next.description, next.goal, next.status, next.execBackend, next.updatedAt, id);
     this.events.append(id, 'project.updated', actor, `Project "${next.name}" updated`,
       { data: { changed: Object.keys(patch) } });
     return this.get(id);
+  }
+
+  /** Phase 7 — per-project execution routing; '' = use the global default. */
+  execBackendOf(id: string): string {
+    return this.get(id).execBackend ?? '';
   }
 }

@@ -28,6 +28,8 @@ export interface Project {
   description: string;
   goal: string;
   status: 'active' | 'paused' | 'archived';
+  /** Per-project execution routing override; '' = use the global backend. */
+  execBackend: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -220,6 +222,8 @@ export interface ExecutionSession {
   runId: string | null;
   /** Backend worktree selector (`repoId::path` for Orca) for cleanup. */
   worktreeId: string | null;
+  /** Registered repository this session targeted (project_repositories). */
+  repoId: string | null;
   resultSummary: string;
   diffSummary: string;
   verifyCommand: string;
@@ -391,6 +395,22 @@ export interface UsageRecord {
   metricSource: MetricSource;
   /** Only when a pricing basis is known — never fabricated. */
   costEstimate: number | null;
+  createdAt: string;
+}
+
+// ── Project repository registry (Phase 7) ──────────────────────────────────
+// Execution sessions may only target repositories the Founder registered —
+// a session can never be pointed at an arbitrary local path or repo.
+export interface ProjectRepository {
+  id: string;
+  projectId: string;
+  name: string;
+  /** 'local_path' — absolute filesystem path (Orca worktree source);
+   *  'git_remote' — host/repo URL (future remote backends). */
+  kind: 'local_path' | 'git_remote';
+  /** The bridge-facing locator: absolute path or git URL. */
+  locator: string;
+  isDefault: boolean;
   createdAt: string;
 }
 

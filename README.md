@@ -45,12 +45,20 @@ hackathon track; now a general operating system for a one-person AI team.
   external coding backend via a server-side bridge — agents never get a
   shell. The collected result lands as a labelled artifact + `unverified`
   evidence; the task still waits at `review` for your decision.
+- **Repository registry** — sessions may only target repositories the
+  Founder registered per project (`POST /api/projects/:id/repositories`);
+  `delegate()` takes a `repoId`, never a raw path — a session can't run
+  against the wrong repo.
+- **Execution routing** — per-call backend → `projects.exec_backend` →
+  global default; the session always continues on its stamped backend.
 - **Three backends** (`SHOS_EXEC_BACKEND`):
   - `orca` — local workers via the verified Orca CLI contract
     (run → task → worker, confirmed vs abandoned stops).
-  - `devin` — billed Devin API **v3** sessions. Requires explicit Founder
-    confirmation per session, budget-guarded, ACU consumption recorded.
+  - `devin` — billed Devin API **v3** sessions, budget-guarded, ACU
+    consumption recorded.
   - `demo` — clearly labelled simulated output (default).
+  **Every non-demo backend** requires an explicit Founder confirmation
+  per session — enforced in `delegate()`, not just the UI.
 - **Build & verify** — allowlisted verify commands (`SHOS_VERIFY_CMDS`)
   run inside the session worktree; outcome + diff captured on the session.
 
@@ -83,8 +91,11 @@ hackathon track; now a general operating system for a one-person AI team.
   `research.*`, `execution.delegate`, `handoff.create`).
 - Bounded runs: max 10 iterations, 120 s timeout; a run only moves a
   task to `review` if it actually produced ≥1 artifact.
-- Billed execution needs a visible confirmation — enforced in
+- Real (non-demo) execution needs a visible confirmation — enforced in
   `delegate()`, not just the UI.
+- `research.fetch` is SSRF-guarded: DNS-resolved targets must be public,
+  every redirect hop is re-validated, internal/cloud-metadata addresses
+  are refused.
 
 ### Evidence & reports
 - **Evidence register** — claims are first-class records
@@ -218,6 +229,7 @@ Environment (all `SHOS_*`, see `apps/server/src/config.ts`):
 - `SHOS_EXEC_DEVIN_API_KEY / _ORG_ID / _BASE_URL / _MAX_ACU` — Devin v3.
 - `SHOS_VERIFY_CMDS` — comma-separated verify allowlist.
 - `SHOS_SEARCH_PROVIDER=brave` + `SHOS_SEARCH_API_KEY` — real web research.
+- `SHOS_SEARCH_ALLOW_PRIVATE=1` — opt out of the SSRF guard (local corpora).
 - `SHOS_SKILLS_DIR` — skill pack location (default `./skills`).
 
 ## Verify

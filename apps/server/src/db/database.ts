@@ -419,6 +419,27 @@ const MIGRATIONS: { version: number; sql: string }[] = [
         AND capabilities LIKE '%],"handoff.create"';
     `,
   },
+  {
+    version: 13,
+    // Phase 7 — execution isolation: a per-project repository registry and
+    // per-project backend routing. Sessions may only target registered
+    // repos — never a caller-supplied path.
+    sql: `
+      CREATE TABLE project_repositories (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id),
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,             -- 'local_path' | 'git_remote'
+        locator TEXT NOT NULL,          -- absolute path or git URL
+        is_default INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_repos_project ON project_repositories(project_id);
+
+      ALTER TABLE execution_sessions ADD COLUMN repo_id TEXT;
+      ALTER TABLE projects ADD COLUMN exec_backend TEXT NOT NULL DEFAULT '';
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

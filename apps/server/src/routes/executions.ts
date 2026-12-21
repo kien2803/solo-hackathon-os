@@ -22,6 +22,8 @@ export function registerExecutionRoutes(app: FastifyInstance, s: Services): void
         type: 'object',
         properties: {
           instructions: { type: 'string' },
+          repoId: { type: 'string' },
+          backend: { type: 'string', enum: ['demo', 'orca', 'devin', 'disabled'] },
           confirmed: { type: 'boolean' },
         },
         additionalProperties: false,
@@ -29,12 +31,15 @@ export function registerExecutionRoutes(app: FastifyInstance, s: Services): void
     },
   }, async (req, reply) => {
     const task = s.tasks.get((req.params as { id: string }).id); // 404
-    const body = req.body as { instructions?: string; confirmed?: boolean } | null;
+    const body = req.body as {
+      instructions?: string; repoId?: string; backend?: string; confirmed?: boolean;
+    } | null;
     const instructions = body?.instructions?.trim()
       || `${task.title}\n\n${task.description}`.trim();
     const session = await s.executions.delegate({
       projectId: task.projectId, taskId: task.id,
-      agentId: 'human', instructions, confirmed: body?.confirmed === true,
+      agentId: 'human', instructions, repoId: body?.repoId,
+      backend: body?.backend, confirmed: body?.confirmed === true,
     }, 'human');
     reply.code(201);
     return session;
@@ -80,11 +85,14 @@ export function registerExecutionRoutes(app: FastifyInstance, s: Services): void
     },
   }, async req => {
     const session = s.executions.get((req.params as { id: string }).id);
-    if (!('sendMessage' in s.bridge)) {
+    // Route to the bridge the session was dispatched on — not the
+    // configured default, which may have changed since.
+    const bridge = s.executions.bridgeFor(session);
+    if (!('sendMessage' in bridge)) {
       throw new DomainError('EXEC_BACKEND_ERROR',
-        `backend '${s.bridge.name}' does not support session messages`, 400);
+        `backend '${bridge.name}' does not support session messages`, 400);
     }
-    await (s.bridge as { sendMessage(s: unknown, m: string): Promise<void> })
+    await (bridge as { sendMessage(s: unknown, m: string): Promise<void> })
       .sendMessage(session, (req.body as { message: string }).message);
     return { ok: true };
   });
@@ -95,6 +103,8 @@ export function registerExecutionRoutes(app: FastifyInstance, s: Services): void
   app.get('/api/executions/config', async () => ({
     backend: s.bridge.name,
     demo: s.bridge.isDemo,
+    // Every configured backend — the UI can offer real routing choices.
+    backends: [...s.bridges.values()].map(b => ({ name: b.name, demo: b.isDemo })),
     verifyCommands: s.execConfig?.verifyCommands ?? [],
     devinConfigured: Boolean(s.execConfig?.devinApiKey && s.execConfig?.devinOrgId),
     devinMaxAcu: s.execConfig?.devinMaxAcu ?? null,

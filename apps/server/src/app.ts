@@ -17,6 +17,7 @@ import { registerSkillRoutes } from './routes/skills.js';
 import { registerConversationRoutes } from './routes/conversations.js';
 import { registerTeamRoutes } from './routes/team.js';
 import { registerUsageRoutes } from './routes/usage.js';
+import { registerRepositoryRoutes } from './routes/repositories.js';
 import type { ExecConfig, LlmConfig, SearchConfig } from './config.js';
 import type { LLMProvider } from './runtime/providers/types.js';
 import type { ExecutionBridge } from './runtime/exec/bridge.js';
@@ -26,6 +27,7 @@ export interface AppOverrides {
   exec?: ExecConfig;
   search?: SearchConfig;
   bridge?: ExecutionBridge;
+  bridges?: Map<string, ExecutionBridge>;
   research?: ResearchProvider;
   skillsDir?: string;
 }
@@ -70,6 +72,7 @@ export function buildApp(
   registerConversationRoutes(app, services);
   registerTeamRoutes(app, services);
   registerUsageRoutes(app, services);
+  registerRepositoryRoutes(app, services);
 
   app.addHook('onClose', async () => { db.close(); });
   return app;

@@ -18,6 +18,7 @@ interface SessionRow {
   backend: string; status: string; instructions: string;
   worktree: string | null; dispatch_id: string | null;
   run_id: string | null; worktree_id: string | null;
+  repo_id: string | null;
   result_summary: string; diff_summary: string;
   verify_command: string; verify_status: string; verify_output: string;
   created_at: string; updated_at: string;
@@ -28,7 +29,7 @@ function toSession(r: SessionRow): ExecutionSession {
     id: r.id, projectId: r.project_id, taskId: r.task_id, agentId: r.agent_id,
     backend: r.backend, status: r.status as ExecutionStatus,
     instructions: r.instructions, worktree: r.worktree, dispatchId: r.dispatch_id,
-    runId: r.run_id, worktreeId: r.worktree_id,
+    runId: r.run_id, worktreeId: r.worktree_id, repoId: r.repo_id,
     resultSummary: r.result_summary, diffSummary: r.diff_summary,
     verifyCommand: r.verify_command,
     verifyStatus: r.verify_status as ExecutionSession['verifyStatus'],
@@ -54,17 +55,36 @@ const RESULT_PATH = (id: string) => `implementation/exec/${id}.md`;
 export class ExecutionService {
   // Wired post-construction (executions ↔ tasks cycle via services.ts).
   tasks!: TaskService;
+  // Wired post-construction — project exec routing + repo isolation.
+  projects!: { execBackendOf(projectId: string): string };
+  repositories!: {
+    resolveFor(projectId: string, repoId?: string | null): { id: string; locator: string } | null;
+  };
 
   constructor(
     private db: DatabaseSync,
     private events: EventLog,
     private artifacts: ArtifactManager,
     private evidence: EvidenceService,
-    private bridge: ExecutionBridge,
+    /** All configured bridges keyed by backend name — the session's own
+     *  `backend` column picks the route, so a session always continues on
+     *  the bridge it was dispatched through even if config changes. */
+    private bridges: Map<string, ExecutionBridge>,
+    private defaultBackend: string,
     private cfg: ExecConfig,
     private usage?: UsageLedger,
     private budget?: BudgetGuard,
   ) {}
+
+  /** The bridge a session must continue on. */
+  bridgeFor(session: ExecutionSession): ExecutionBridge {
+    const b = this.bridges.get(session.backend);
+    if (!b) {
+      throw new DomainError('EXEC_BACKEND_UNAVAILABLE',
+        `backend '${session.backend}' is not configured on this server`, 503);
+    }
+    return b;
+  }
 
   list(projectId: string): ExecutionSession[] {
     const rows = this.db.prepare(
@@ -95,7 +115,8 @@ export class ExecutionService {
    */
   async delegate(input: {
     projectId: string; taskId?: string; agentId: string;
-    instructions: string; workdir?: string; confirmed?: boolean;
+    instructions: string; repoId?: string; backend?: string;
+    confirmed?: boolean;
   }, actor: string): Promise<ExecutionSession> {
     if (!input.instructions.trim()) {
       throw new DomainError('BAD_INPUT', 'delegation instructions are required');
@@ -106,13 +127,33 @@ export class ExecutionService {
       const existing = this.activeForTask(input.taskId);
       if (existing) return existing;
     }
-    // Blueprint V1 §3.5: a billed Devin session needs a visible Founder
-    // confirmation and passes the budget guard before it can start.
-    if (this.bridge.name === 'devin') {
-      if (!input.confirmed) {
-        throw new DomainError('CONFIRMATION_REQUIRED',
-          'starting a billed Devin session requires explicit Founder confirmation', 409);
-      }
+    // Execution routing: explicit request → project override → global
+    // default. The chosen backend is stamped on the session.
+    const backendName = input.backend
+      ?? (this.projects.execBackendOf(input.projectId) || this.defaultBackend);
+    const bridge = this.bridges.get(backendName);
+    if (!bridge) {
+      throw new DomainError('EXEC_BACKEND_UNAVAILABLE',
+        `execution backend '${backendName}' is not configured`, 503);
+    }
+
+    // Repository isolation (Phase 7): the session may only target a repo
+    // the Founder registered for this project — never a raw path. A
+    // backend that needs a local checkout (orca) requires one.
+    const repo = this.repositories.resolveFor(input.projectId, input.repoId ?? null);
+    if (bridge.name === 'orca' && !repo) {
+      throw new DomainError('REPO_REQUIRED',
+        'no repository registered for this project — register one before delegating to Orca workers', 400);
+    }
+    // Blueprint V1 §3.5 + Phase 7: EVERY real (non-demo) backend needs a
+    // visible Founder confirmation — real execution is controlled, not
+    // just billed execution. 'disabled' is exempt — it fails honestly at
+    // dispatch (EXEC_BACKEND_UNAVAILABLE), it can never execute anything.
+    if (!bridge.isDemo && backendName !== 'disabled' && !input.confirmed) {
+      throw new DomainError('CONFIRMATION_REQUIRED',
+        `starting a real '${backendName}' execution session requires explicit Founder confirmation`, 409);
+    }
+    if (bridge.name === 'devin') {
       this.budget?.checkDevinSession({
         projectId: input.projectId, acuLimit: this.cfg.devinMaxAcu ?? undefined,
       });
@@ -122,23 +163,23 @@ export class ExecutionService {
     const id = newId('exec');
     this.insert({
       id, projectId: input.projectId, taskId: input.taskId ?? null,
-      agentId: input.agentId, backend: this.bridge.name, status: 'dispatched',
+      agentId: input.agentId, backend: bridge.name, status: 'dispatched',
       instructions: input.instructions, worktree: null, dispatchId: null,
-      runId: null, worktreeId: null,
+      runId: null, worktreeId: null, repoId: repo?.id ?? null,
       resultSummary: '', diffSummary: '',
       verifyCommand: '', verifyStatus: '', verifyOutput: '',
       createdAt: t, updatedAt: t,
     });
     this.events.append(input.projectId, 'execution.delegated', actor,
-      `Execution session ${id} delegated to ${this.bridge.name}${this.bridge.isDemo ? ' (DEMO backend)' : ''}`,
-      { taskId: input.taskId ?? null, data: { sessionId: id, backend: this.bridge.name } });
+      `Execution session ${id} delegated to ${bridge.name}${bridge.isDemo ? ' (DEMO backend)' : ''}${repo ? ` on repo "${repo.id}"` : ''}`,
+      { taskId: input.taskId ?? null, data: { sessionId: id, backend: bridge.name, repoId: repo?.id ?? null } });
 
     try {
-      const outcome = await this.bridge.dispatch({
+      const outcome = await bridge.dispatch({
         sessionId: id,
         title: input.taskId ? this.safeTaskTitle(input.taskId) : `Delegation ${id}`,
         instructions: input.instructions,
-        projectDir: input.workdir ?? '',
+        projectDir: repo?.locator ?? '',
       });
       this.patch(id, {
         status: 'running',
@@ -151,7 +192,7 @@ export class ExecutionService {
       this.usage?.record({
         projectId: input.projectId, agentId: input.agentId,
         taskId: input.taskId ?? null, executionSessionId: id,
-        provider: this.bridge.name, kind: 'session_count',
+        provider: bridge.name, kind: 'session_count',
         units: 1, metricSource: 'actual',
       });
     } catch (e) {
@@ -170,7 +211,7 @@ export class ExecutionService {
   async refresh(id: string): Promise<ExecutionSession> {
     const s = this.get(id);
     if (!ACTIVE.includes(s.status)) return s;
-    const next = await this.bridge.status(s);
+    const next = await this.bridgeFor(s).status(s);
     if (next === 'unknown') return s;
     const mapped: ExecutionStatus =
       next === 'done' ? 'awaiting_collection'
@@ -208,9 +249,10 @@ export class ExecutionService {
         `session is still ${s.status} — wait for the worker to finish`, 409);
     }
 
-    const { output, diffSummary } = await this.bridge.collect(s);
+    const bridge = this.bridgeFor(s);
+    const { output, diffSummary } = await bridge.collect(s);
     await this.recordProviderUsage(s);
-    const demoLabel = this.bridge.isDemo
+    const demoLabel = bridge.isDemo
       ? '> ⚠️ DEMO EXECUTION — simulated by the demo backend, not a real coding agent.\n\n'
       : '';
     const doc =
@@ -235,15 +277,15 @@ export class ExecutionService {
     this.evidence.create({
       projectId: s.projectId,
       kind: 'observation',
-      statement: `Coding agent ${this.bridge.isDemo ? '(DEMO) ' : ''}executed instructions "${s.instructions.slice(0, 120)}"${diffSummary ? ' with file changes' : ''}.`,
-      source: `execution session ${s.id} (${s.backend})${this.bridge.isDemo ? ' — simulated' : ''}`,
+      statement: `Coding agent ${bridge.isDemo ? '(DEMO) ' : ''}executed instructions "${s.instructions.slice(0, 120)}"${diffSummary ? ' with file changes' : ''}.`,
+      source: `execution session ${s.id} (${s.backend})${bridge.isDemo ? ' — simulated' : ''}`,
       status: 'unverified',
       notes: 'Review the result artifact before relying on this claim.',
     }, `agent:${s.agentId}`);
 
     this.patch(id, { status: 'completed', resultSummary: output.slice(0, 4_000), diffSummary });
     this.events.append(s.projectId, 'execution.collected', actor,
-      `Execution session ${id} collected → ${RESULT_PATH(id)}${this.bridge.isDemo ? ' [DEMO]' : ''}`,
+      `Execution session ${id} collected → ${RESULT_PATH(id)}${bridge.isDemo ? ' [DEMO]' : ''}`,
       { taskId: s.taskId, data: { sessionId: id, artifactId: artifact.id } });
     return this.get(id);
   }
@@ -301,7 +343,7 @@ export class ExecutionService {
     // Honest termination: 'stopped' = Orca confirmed the supervised
     // terminal died; 'abandoned' = fenced only — the process may still be
     // running. Never report an unconfirmed stop as confirmed.
-    const outcome = await this.bridge.stop(s);
+    const outcome = await this.bridgeFor(s).stop(s);
     await this.recordProviderUsage(s);
     this.patch(id, { status: 'cancelled' });
     const confirmed = outcome === 'stopped';
@@ -319,8 +361,8 @@ export class ExecutionService {
    * we record 'unavailable' rather than fabricating a figure.
    */
   private async recordProviderUsage(s: ExecutionSession): Promise<void> {
-    if (!this.usage || this.bridge.name !== 'devin') return;
-    const { acus } = await (this.bridge as DevinBridge).usage(s);
+    if (!this.usage || s.backend !== 'devin') return;
+    const { acus } = await (this.bridgeFor(s) as DevinBridge).usage(s);
     this.usage.record({
       projectId: s.projectId, agentId: s.agentId, taskId: s.taskId,
       executionSessionId: s.id,
@@ -337,28 +379,28 @@ export class ExecutionService {
   private insert(s: ExecutionSession): void {
     this.db.prepare(`
       INSERT INTO execution_sessions (id, project_id, task_id, agent_id, backend, status,
-        instructions, worktree, dispatch_id, run_id, worktree_id, result_summary, diff_summary,
+        instructions, worktree, dispatch_id, run_id, worktree_id, repo_id, result_summary, diff_summary,
         verify_command, verify_status, verify_output, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(s.id, s.projectId, s.taskId, s.agentId, s.backend, s.status,
-      s.instructions, s.worktree, s.dispatchId, s.runId, s.worktreeId,
+      s.instructions, s.worktree, s.dispatchId, s.runId, s.worktreeId, s.repoId,
       s.resultSummary, s.diffSummary,
       s.verifyCommand, s.verifyStatus, s.verifyOutput, s.createdAt, s.updatedAt);
   }
 
   private patch(id: string, p: Partial<Pick<ExecutionSession,
-    'status' | 'worktree' | 'dispatchId' | 'runId' | 'worktreeId' |
+    'status' | 'worktree' | 'dispatchId' | 'runId' | 'worktreeId' | 'repoId' |
     'resultSummary' | 'diffSummary' |
     'verifyCommand' | 'verifyStatus' | 'verifyOutput'>>): void {
     const cur = this.get(id);
     const next = { ...cur, ...p, updatedAt: now() };
     this.db.prepare(`
       UPDATE execution_sessions SET status = ?, worktree = ?, dispatch_id = ?,
-        run_id = ?, worktree_id = ?,
+        run_id = ?, worktree_id = ?, repo_id = ?,
         result_summary = ?, diff_summary = ?, verify_command = ?,
         verify_status = ?, verify_output = ?, updated_at = ?
       WHERE id = ?
-    `).run(next.status, next.worktree, next.dispatchId, next.runId, next.worktreeId,
+    `).run(next.status, next.worktree, next.dispatchId, next.runId, next.worktreeId, next.repoId,
       next.resultSummary, next.diffSummary, next.verifyCommand,
       next.verifyStatus, next.verifyOutput,
       next.updatedAt, id);

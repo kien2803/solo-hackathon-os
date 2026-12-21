@@ -2,7 +2,7 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-21 (Blueprint V1 — ALL PHASES DONE)
+> Last updated: 2026-12-21 (Production Readiness — Phase 7 done)
 
 ## Where we are
 
@@ -16,6 +16,38 @@
 
 **Blueprint V1 (docs/BLUEPRINT_V1.md): ALL PHASES DONE** —
 0 ✅ · 1 ✅ · 2 ✅ · 3 ✅ · 4 ✅ · 5 ✅ · 6 ✅
+
+**Production Readiness Roadmap: Phase 7 ✅** · Phase 8 · Phase 9 · Phase 10
+
+**Phase 7 — Security & Execution Isolation:**
+
+- `runtime/ssrf.ts` — SSRF guard for `research.fetch`: http/https +
+  ports 80/443 only, credentialed URLs refused, hostname DNS-resolved
+  and EVERY answer must be public (loopback/RFC1918/link-local/CGNAT/
+  IPv6 private all refused — incl. cloud metadata 169.254.169.254).
+  Redirects followed manually (≤5) with per-hop revalidation — a
+  public→private redirect is refused. `SHOS_SEARCH_ALLOW_PRIVATE=1` is
+  the operator-only escape hatch.
+- **Project Repository Registry** — `project_repositories` table +
+  `domain/repositories.ts` + CRUD routes. `delegate()` takes a `repoId`,
+  resolves the locator server-side, stamps `repo_id` on the session —
+  a session can never target a caller-supplied path. Orca requires a
+  registered repo (`REPO_REQUIRED`); foreign-project repos are rejected.
+- **Execution routing** — ExecutionService holds a bridge map; the
+  backend is resolved per delegation (explicit → `projects.exec_backend`
+  → global default) and stamped on the session — poll/collect/cancel/
+  message always continue on the session's own backend, even after
+  config changes.
+- **Uniform execution gate** — every non-demo backend (orca *and*
+  devin) requires `confirmed: true` (`CONFIRMATION_REQUIRED` 409);
+  `disabled` is exempt — it fails honestly at dispatch. Agent-initiated
+  delegation can't self-confirm — the tool error surfaces the need.
+- `security.test.ts` — 15 tests: IP-range flags, literal-private refusal,
+  redirect→private refusal, registry lifecycle, foreign-repo rejection,
+  orca gating, routing precedence.
+
+Verified: 135 tests green (21 shared + 110 server + 4 web), typecheck
++ build clean.
 
 **Phase 6 — Integration & regression:**
 

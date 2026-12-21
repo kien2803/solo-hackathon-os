@@ -16,6 +16,7 @@ import { ArtifactManager } from './domain/artifacts.js';
 import { ApprovalManager } from './domain/approvals.js';
 import { EvidenceService } from './domain/evidence.js';
 import { ExecutionService } from './domain/executions.js';
+import { RepositoryRegistry } from './domain/repositories.js';
 import { RunService } from './domain/runs.js';
 import { WorkspaceManager } from './workspace/workspace.js';
 import { AgentRunner } from './runtime/engine.js';
@@ -41,7 +42,11 @@ export interface Services {
   workspace: WorkspaceManager;
   runs: RunService;
   provider: LLMProvider;
+  /** The configured default backend's bridge — sessions may run on any
+   *  configured bridge; per-session routing goes through executions. */
   bridge: ExecutionBridge;
+  bridges: Map<string, ExecutionBridge>;
+  repositories: RepositoryRegistry;
   research: ResearchProvider;
   execConfig: ExecConfig;
   skills: SkillRegistry;
@@ -68,6 +73,7 @@ const DEFAULT_EXEC: ExecConfig = {
 
 const DEFAULT_SEARCH: SearchConfig = {
   provider: null, apiKey: null, fetchTimeoutMs: 10_000, fetchMaxChars: 40_000,
+  allowPrivate: false,
 };
 
 export function buildServices(
@@ -77,7 +83,8 @@ export function buildServices(
   provider?: LLMProvider,
   opts: {
     exec?: ExecConfig; search?: SearchConfig;
-    bridge?: ExecutionBridge; research?: ResearchProvider;
+    bridge?: ExecutionBridge; bridges?: Map<string, ExecutionBridge>;
+    research?: ResearchProvider;
     skillsDir?: string;
   } = {},
 ): Services {
@@ -92,14 +99,26 @@ export function buildServices(
   const runs = new RunService(db, events, workspace);
   const execCfg = opts.exec ?? DEFAULT_EXEC;
   const searchCfg = opts.search ?? DEFAULT_SEARCH;
-  const bridge = opts.bridge ?? resolveExecutionBridge(execCfg);
+  // Phase 7: every configured backend gets a bridge — sessions dispatch,
+  // poll, collect and stop on the backend stamped on the session row.
+  const bridges = opts.bridges ?? new Map<string, ExecutionBridge>(
+    (['demo', 'orca', 'devin', 'disabled'] as const)
+      .map(b => [b, resolveExecutionBridge({ ...execCfg, backend: b })]));
+  if (opts.bridge) {
+    // Injected (test) bridge: reachable under its own name AND the
+    // configured default, so delegate() routes to it either way.
+    bridges.set(opts.bridge.name, opts.bridge);
+    bridges.set(execCfg.backend, opts.bridge);
+  }
+  const bridge = opts.bridge ?? bridges.get(execCfg.backend)!;
+  const repositories = new RepositoryRegistry(db, events);
   const research = opts.research ?? resolveResearchProvider(searchCfg);
   // Phase 4: append-only usage ledger + budget guard, constructed before
   // the services that consume them.
   const usage = new UsageLedger(db);
   const budget = new BudgetGuard(usage, db);
   const executions = new ExecutionService(
-    db, events, artifacts, evidence, bridge, execCfg, usage, budget);
+    db, events, artifacts, evidence, bridges, execCfg.backend, execCfg, usage, budget);
   const resolvedProvider = provider ?? resolveProvider(llm);
 
   // Phase 1: load versioned skill packs, record them, seed default
@@ -129,13 +148,16 @@ export function buildServices(
   artifacts.tasks = tasks;
   approvals.tasks = tasks;
   executions.tasks = tasks;
+  executions.projects = projects;
+  executions.repositories = repositories;
 
   agents.seedIfEmpty();
   skills.seedAssignments(agents.list().map(a => a.id));
 
   return {
     db, events, agents, projects, tasks, artifacts, approvals, evidence,
-    executions, workspace, runs, provider: resolvedProvider, bridge, research,
+    executions, workspace, runs, provider: resolvedProvider, bridge, bridges,
+    repositories, research,
     execConfig: execCfg, skills, skillResolver, conversations,
     board, handoffs, reporter, runner, usage, budget,
   };

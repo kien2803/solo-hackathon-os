@@ -1,5 +1,6 @@
 import type { SearchConfig } from '../config.js';
 import { DomainError } from '../domain/errors.js';
+import { guardedFetch } from './ssrf.js';
 
 // ResearchProvider — external knowledge behind the same honesty contract
 // as LLMProvider: no configured backend means labelled synthetic results,
@@ -90,19 +91,18 @@ export class BraveResearchProvider implements ResearchProvider {
   }
 
   async fetch(url: string): Promise<FetchedPage> {
-    const target = assertHttpUrl(url);
-    const res = await fetch(target, {
-      redirect: 'follow',
-      signal: AbortSignal.timeout(this.cfg.fetchTimeoutMs),
+    const res = await guardedFetch(url, {
+      timeoutMs: this.cfg.fetchTimeoutMs,
+      allowPrivate: this.cfg.allowPrivate ?? false,
       headers: { 'Accept': 'text/html,application/xhtml+xml,text/plain' },
     });
     if (!res.ok) {
       throw new DomainError('RESEARCH_FETCH', `fetch failed (HTTP ${res.status})`, 502);
     }
     const html = (await res.text()).slice(0, this.cfg.fetchMaxChars * 4);
-    const title = html.match(/<title[^>]*>([^<]{0,200})<\/title>/i)?.[1]?.trim() ?? target;
+    const title = html.match(/<title[^>]*>([^<]{0,200})<\/title>/i)?.[1]?.trim() ?? url;
     const text = stripHtml(html).slice(0, this.cfg.fetchMaxChars);
-    return { url: res.url || target, title, text, truncated: html.length >= this.cfg.fetchMaxChars * 4 };
+    return { url: res.url || url, title, text, truncated: html.length >= this.cfg.fetchMaxChars * 4 };
   }
 }
 

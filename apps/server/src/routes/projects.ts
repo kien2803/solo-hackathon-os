@@ -34,6 +34,7 @@ export function registerProjectRoutes(app: FastifyInstance, s: Services): void {
           description: { type: 'string' },
           goal: { type: 'string' },
           status: { type: 'string', enum: ['active', 'paused', 'archived'] },
+          execBackend: { type: 'string', enum: ['', 'demo', 'orca', 'devin', 'disabled'] },
         },
         additionalProperties: false,
       },

@@ -299,7 +299,8 @@ describe('execution cancel semantics (Phase 0)', () => {
     const p = await createProject();
     const task = await createTask(p.id);
 
-    const res = await call('POST', `/api/tasks/${task.id}/delegate`, { instructions: 'x' });
+    const res = await call('POST', `/api/tasks/${task.id}/delegate`,
+      { instructions: 'x', confirmed: true }); // non-demo bridge → Founder confirmation
     expect(res.status).toBe(201);
     const session = res.body as ExecutionSession;
 

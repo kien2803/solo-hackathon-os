@@ -403,6 +403,22 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       );
     `,
   },
+  {
+    version: 12,
+    // Repair: an earlier v10 form appended ',"handoff.create"' AFTER the
+    // closing bracket (`capabilities || ...`), leaving e.g.
+    // '["a","b"],"handoff.create"' — invalid JSON that parses as [] and
+    // silently strips every agent's capabilities (CAPABILITY_DENIED on
+    // all tool calls). Restore the valid array. Targets only the exact
+    // corruption pattern; other invalid values are left visible ([]),
+    // never guessed at.
+    sql: `
+      UPDATE agents
+      SET capabilities = replace(capabilities, '],"handoff.create"', ',"handoff.create"]')
+      WHERE NOT json_valid(capabilities)
+        AND capabilities LIKE '%],"handoff.create"';
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

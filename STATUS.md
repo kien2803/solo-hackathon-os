@@ -838,3 +838,66 @@ single-process architecture note, branding.
   group; now mirrors resolveProvider's all-three-fields rule.
 - `clearLlm`/`clearDevin` now emit `settings.updated` audit events like
   the update paths.
+
+## 2026-12-22 — FLOWOPS simulator built for real
+
+The "FLOWOPS AI — Smart Queue Simulator" project
+(`prj_mxy6ps4t067db74c3c94`) had completed all agent tasks but entirely
+in Demo Mode — every artifact is a placeholder; no runnable code existed.
+Built the actual MVP at `data/workspaces/prj_mxy6ps4t067db74c3c94/app/`
+(standalone Vite+React+TS, port 5174, outside npm workspaces):
+
+- `src/sim/engine.ts` — discrete-event sim: Poisson arrivals → bounded
+  FIFO waiting area → N counters → exit; mulberry32 seeded RNG, same
+  seed+config → identical result; emits arrival/serviceStart/serviceEnd/
+  abandon events.
+- `src/sim/kpi` (in engine) — served/abandoned, avg+p95 wait, avg/max
+  queue, utilization per counter, throughput.
+- `src/sim/bottleneck.ts` — congestion scoring for entrance/waiting/
+  counters with metric-backed evidence.
+- `src/sim/recommend.ts` — rule-based recs (open/close counter, expand
+  capacity, faster service), each citing evidence; `optimizedConfig`
+  re-simulates for baseline-vs-optimized table.
+- UI: animated SVG floor plan (play/pause/speed, customers move through
+  zones, bottleneck zone highlighted), tunable controls, KPI cards,
+  comparison table.
+- 9 vitest cases green (determinism, zero arrivals, overload, capacity
+  bound, inactive counters, rec behaviour); typecheck + build clean.
+
+Open: pending human task on the project still wants a repo registration
++ Devin budget decision; recs/tests could grow (Poisson assumptions,
+confidence intervals).
+
+## 2026-12-22 — Real Orca run of FLOWOPS (wired, blocked on agent credit)
+
+Attempted a real (non-demo) execution run of the FLOWOPS project:
+
+- Created real target repo `C:\Users\ASUSZenbook\orca\projects\flowops-ai`
+  (git, baseline commit = the simulator app), registered it on the
+  project as `repo_mxyfb1u29a6fe191b49a` (local_path, default) AND in
+  Orca (`orca repo add`, id `c292e836-…`) — the `--repo path:` selector
+  requires the Orca-side registration or worker-start fails
+  `repo_not_found`.
+- Completed the project's human prerequisite task via the real gate
+  (in_progress → review → approved): repo registered + decision
+  "orca local, no Devin spend".
+- `.env` gained `SHOS_EXEC_ORCA_BIN=<…>\orca.exe` (bare `orca` resolves
+  to a spawn that returns no stdout under execFile — use the .exe) and
+  `SHOS_EXEC_ORCA_AGENT=claude` (codex not installed).
+- Server restart gotcha: `kill`ing the npm shell leaves an orphaned
+  node still bound to 3210 (EADDRINUSE on restart). Verify the listener
+  actually died (`netstat -ano | findstr :3210`) before trusting config
+  changes.
+- Run `run_mxyfkia9b4a4fe9bd77e`…`run_mxyfmzum571e309ecf85` proved the
+  full chain: delegate → orca run-create → task-create → worker-start →
+  worktree + claude terminal. Final blocker: **local claude has no
+  credit** ("Credit balance is too low", API-key billing, no
+  subscription) → `agent_prompt_stalled` at dispatch_input.
+- Fix options: `claude login`/`orca account add` a funded account, or
+  install+sign in codex (oauth record exists for codex), or fill
+  `SHOS_LLM_*`/`SHOS_EXEC_DEVIN_*` in `.env`. Task
+  `task_mxyfbwur70e75c90b0bf` is reset to pending, ready to retry with
+  `{engine:'orca', confirmed:true, repoId:'repo_mxyfb1u29a6fe191b49a'}`.
+- Residual: failed worker left worktree
+  `orca/workspaces/flowops-ai/shos-exec-exec_mxyfmzvk6c51e7172c5d` +
+  fenced terminal `term_6c5b4a94-…` (dispatch ctx_061ce0d51c6d).

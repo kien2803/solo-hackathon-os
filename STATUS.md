@@ -1159,3 +1159,22 @@ with absolute time on hover).
   formulas persist; a bigger instruct model (qwen2.5:7b+) would honor
   them far better.
 - Tests: 227 total, typecheck + build clean.
+
+## 2026-12-23 — Lane separation for conversational surfaces
+
+Founder rule: each agent speaks/works only inside its specialty —
+no covering a teammate's area (conflicts). Task execution was already
+lane-gated mechanically (assignedAgent binding + capabilities tool
+allowlist); the leak was conversational. New `team/lanes.ts` defines
+each agent's owned area + defer rule; discussion prompts now carry
+"YOUR LANE" + the room's lane roster + rules (defer, never restate),
+and a lane reminder closes the user message in the output language
+(weak models weight the tail). Founder↔agent chat gets the same lane
+note via context.ts.
+
+- Verified live: after the change Orchestrator talked coordination,
+  Strategist argued problem-truth, Architect proposed system design —
+  all in-lane; Innovation Researcher still hedged. Residual echo is a
+  llama3.2:3b limitation, not a wiring bug — a stronger instruct model
+  (qwen2.5:7b) is the real unlock.
+- Tests: lane asserts added to discussion.test.ts → 227 total green.

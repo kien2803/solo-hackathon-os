@@ -85,6 +85,9 @@ describe('team discussion', () => {
     expect(provider.seen[1][1].content).toContain('take #1');
     // The system prompt carries the humanizer style rules (default language vi).
     expect(provider.seen[0][0].content).toContain('Cách con người');
+    // …and each speaker's lane boundary plus the room's roster.
+    expect(provider.seen[0][0].content).toContain('YOUR LANE');
+    expect(provider.seen[0][0].content).toContain("Everyone's lane");
     // The room also recorded honest start/end notices.
     expect(msgs.some(m => m.kind === 'event' && m.content.includes('is the plan realistic?'))).toBe(true);
     expect(msgs.some(m => m.kind === 'event' && m.content === 'Team discussion ended')).toBe(true);

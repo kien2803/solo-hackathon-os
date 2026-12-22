@@ -8,6 +8,7 @@ import type { UsageLedger } from '../usage/ledger.js';
 import type { BudgetGuard } from '../usage/budget-guard.js';
 import { meteredGenerate } from '../usage/metered.js';
 import { humanStyle } from './humanize.js';
+import { laneOf, laneRoster } from './lanes.js';
 
 // TeamDiscussion — the group-messenger behavior of the team room. On
 // demand the founder starts a discussion: each (non-paused) agent posts
@@ -62,6 +63,7 @@ export class TeamDiscussion {
     const transcript: string[] = [];
     try {
       const agents = this.deps.agents.list().filter(a => a.status !== 'paused');
+      const roster = laneRoster(agents);
       for (let r = 0; r < rounds; r++) {
         for (const a of agents) {
           const recent = transcript.slice(-TRANSCRIPT_WINDOW).join('\n');
@@ -77,17 +79,27 @@ export class TeamDiscussion {
                     `The team is chatting in a group room about: "${topic}".\n` +
                     `Write ONE short message (2-3 sentences) in ${lang} — like a colleague ` +
                     `explaining to a non-technical manager. React to what teammates just ` +
-                    `said when relevant, speak only from your own role's perspective, and ` +
-                    `avoid jargon. Do not invent progress — only claim what the stated ` +
-                    `facts support.\n` +
+                    `said when relevant, and avoid jargon. Do not invent progress — only ` +
+                    `claim what the stated facts support.\n` +
                     `Project goal: ${goal || '(not set)'}.\n\n` +
+                    `YOUR LANE — the only area you speak on:\n${laneOf(a.id)}\n\n` +
+                    `Everyone's lane (who owns what):\n${roster}\n\n` +
+                    `Lane rules: if the topic sits outside your lane, say so in one line ` +
+                    `and name the teammate who owns it — never cover their area. Never ` +
+                    `restate a point another member already made: add something new, ` +
+                    `disagree, or defer.\n\n` +
                     humanStyle(language),
                 },
                 {
                   role: 'user',
-                  content: recent
-                    ? `The conversation so far:\n${recent}`
-                    : 'No one has spoken yet — you open the discussion.',
+                  content: (recent
+                    ? `The conversation so far:\n${recent}\n\n`
+                    : 'No one has spoken yet — you open the discussion.\n\n') +
+                    (language === 'vi'
+                      ? `Nhắc lại: bạn là ${a.name}. CHỈ nói về phần của bạn (${laneOf(a.id)}). ` +
+                        `Đừng lặp lại ý ai đã nói — thêm ý mới, phản bác, hoặc bảo phần đó là của người khác.`
+                      : `Reminder: you are ${a.name}. Speak ONLY on your lane (${laneOf(a.id)}). ` +
+                        `Do not restate what others said — add something new, disagree, or defer.`),
                 },
               ],
               tools: [],

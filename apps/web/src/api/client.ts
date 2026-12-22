@@ -95,7 +95,8 @@ export const api = {
     post<{ created: boolean; tasks: AgentTask[] }>(
       `/api/projects/${projectId}/dreamer-kickoff`, goal ? { goal } : {},
     ),
-  runNextTask: (projectId: string) => post<AgentRun>(`/api/projects/${projectId}/run-next`),
+  runNextTask: (projectId: string, opts?: { engine?: string; confirmed?: boolean; repoId?: string }) =>
+    post<AgentRun>(`/api/projects/${projectId}/run-next`, opts ?? {}),
   decomposeGoal: (projectId: string, goal?: string) =>
     post<{ approval: ApprovalRequest; plan: { goal: string; tasks: unknown[] } }>(
       `/api/projects/${projectId}/decompose`, goal ? { goal } : {},

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useApp } from '../store/useApp';
 import { api, pollRun, ApiError } from '../api/client';
 import { engineLabel, friendlyError, nextActionTitle, runStatusLabel, sessionStatusLabel } from '../labels';
+import { runNextWithConfirm } from '../run-helpers';
 import { deriveNextAction } from '@shos/shared';
 import type { AgentRun, ExecutionSession, ProviderInfo } from '@shos/shared';
 
@@ -54,7 +55,8 @@ export default function CommandCenter() {
   };
 
   const runNext = () => act('run-next', async () => {
-    const accepted = await api.runNextTask(project!.id);
+    const accepted = await runNextWithConfirm(project!);
+    if (!accepted) return; // founder declined the billed-work confirm
     const finished = await pollRun(accepted.id);
     setMessage(`Run ${finished.id} finished: ${runStatusLabel(finished.status)}.`);
   });

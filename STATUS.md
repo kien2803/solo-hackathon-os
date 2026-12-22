@@ -960,3 +960,45 @@ Confirmed sound (documented, defensible, or previously accepted):
 Verified: `npm test` 219/219 (21 shared + 194 server + 4 web),
 `npm run typecheck` clean. `npm run build` unchanged scope — recovery +
 test only.
+
+## 2026-12-22 — Dreamer Stage A run via Devin (third real session)
+
+- `task_mxyhqrsv942b70ef89a3` (Stage A — Problem brief, research agent)
+  driven end-to-end: `run_mxyw0qx9c79db1dbf46a` → session
+  `exec_mxyw0qxk0641081fa3a3`
+  (https://app.devin.ai/sessions/8ec509ff38e74c2c8b665d03c6ad2597) →
+  done → collect → artifact `implementation/exec/exec_mxyw0qxk0641081fa3a3.md`
+  → task at `review` (approval `apr_*` pending — NOT auto-completed).
+- Deliverable lives in PR #3 on kien2803/flowops-ai (Devin's diff).
+  `acus_consumed` reported 0.0 again — likely API lag on fresh sessions.
+- Next stages (B–E) stay pending until the Founder approves Stage A's
+  review; each stage runs one Devin session (≤5 ACU each).
+
+## 2026-12-22 — UX pass: terminology toggle + fewer clicks
+
+Founder feedback: the friendly-language pass went too far — the user is a
+technical manager who wants domain terms, and the run flow had too many
+manual steps. Changes:
+
+- **Plain/Technical terminology toggle** (`labels.ts` rewrite): sidebar
+  switch persisted in `localStorage`. Plain = founder terms (unchanged
+  default); Technical = raw domain terms — `devin_acu`, `task_review`,
+  `in_progress`, engine names, `[CODE] message` errors. `creditsLabel()`
+  ('AI credits' ↔ 'ACU') wired through CreditBar, AgentInspector,
+  UsagePage, Dashboard, TaskModal, SettingsPage.
+- **One-click "Approve + run next"** on `task_review` approvals —
+  merges the review gate and the next dispatch into one click; a
+  `NO_READY_TASK` after approval reports cleanly.
+- **Run-next actually runs under real backends.** Dashboard /
+  CommandCenter / TaskBoard "run next" previously sent no `confirmed`
+  flag → `CONFIRMATION_REQUIRED` under Devin. New `run-helpers.ts`
+  `runNextWithConfirm()` resolves the effective engine and shows the
+  founder confirm (ACU cap included) — same pattern as TaskModal.
+- **Backend-aware default repo** (`executions.pickCompatibleRepo`):
+  `resolveFor` always returned the project default, so a Devin run with
+  a `local_path` default failed `BAD_INPUT`. When `repoId` isn't given,
+  delegation now picks a kind-compatible repo (devin→`git_remote`,
+  orca→`local_path`), default first; explicit repoId stays strict.
+
+Verified: `npm test` 219/219, `npm run typecheck` clean,
+`npm run build` clean — the :3210 server serves the rebuilt dist.

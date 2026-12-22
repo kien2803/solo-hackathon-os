@@ -1,22 +1,52 @@
 import { useState } from 'react';
 import { useApp } from '../store/useApp';
 import { ApiError } from '../api/client';
-import { approvalTypeLabel, friendlyError, taskStatusLabel } from '../labels';
+import { approvalTypeLabel, engineLabel, friendlyError, taskStatusLabel } from '../labels';
+import { runNextWithConfirm } from '../run-helpers';
 import type { ApprovalRequest } from '@shos/shared';
 
 export default function ApprovalsPage() {
-  const { approvals, tasks, decideApproval } = useApp();
+  const { approvals, tasks, projects, currentProjectId, decideApproval, refreshProject } = useApp();
   const [err, setErr] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState('');
   const [tab, setTab] = useState<'pending' | 'all'>('pending');
 
+  const project = projects.find(p => p.id === currentProjectId);
   const list = tab === 'pending' ? approvals.filter(a => a.status === 'pending') : approvals;
   const taskOf = (a: ApprovalRequest) => tasks.find(t => t.id === a.taskId);
 
   const decide = async (id: string, d: 'approved' | 'rejected' | 'changes_requested') => {
-    setErr('');
+    setErr(''); setNote('');
     const resolution = d === 'approved' ? '' : (window.prompt('Resolution note (optional)') ?? '');
     try { await decideApproval(id, d, resolution); }
     catch (e) { setErr(friendlyError(e)); }
+  };
+
+  /** One click for the common case: approve the review, then dispatch
+   *  the next ready task. The human gate is still per-stage — this just
+   *  removes the trip back to the task board. */
+  const approveAndRunNext = async (a: ApprovalRequest) => {
+    setErr(''); setNote(''); setBusy(a.id);
+    let approved = false;
+    try {
+      await decideApproval(a.id, 'approved');
+      approved = true;
+      if (!project) { setNote('Approved.'); return; }
+      const run = await runNextWithConfirm(project);
+      await refreshProject();
+      setNote(run
+        ? `Approved — next run started (${engineLabel(run.engine)}): ${run.id}`
+        : 'Approved.');
+    } catch (e) {
+      // The approval already landed if we got past decideApproval —
+      // say so instead of making the failure look like it blocked it.
+      setErr(!approved ? friendlyError(e)
+        : e instanceof ApiError && e.code === 'NO_READY_TASK'
+          ? 'Approved — no further task is ready to run yet.'
+          : `Approved. Starting the next task failed: ${friendlyError(e)}`);
+      await refreshProject().catch(() => {});
+    } finally { setBusy(''); }
   };
 
   return (
@@ -27,6 +57,7 @@ export default function ApprovalsPage() {
         you approve it.
       </p>
       {err && <div className="error-banner">{err}</div>}
+      {note && <div className="demo-notice" role="status">{note}</div>}
       <div className="toolbar">
         <button className={tab === 'pending' ? 'primary' : ''} onClick={() => setTab('pending')}>Waiting for you</button>
         <button className={tab === 'all' ? 'primary' : ''} onClick={() => setTab('all')}>All decisions</button>
@@ -53,11 +84,17 @@ export default function ApprovalsPage() {
             )}
             {a.status === 'pending' ? (
               <div style={{ display: 'flex', gap: 8 }}>
-                <button className="primary" onClick={() => decide(a.id, 'approved')}>
+                <button className="primary" disabled={busy === a.id} onClick={() => decide(a.id, 'approved')}>
                   {a.type === 'task_review' ? 'Approve — mark done' : 'Approve'}
                 </button>
-                <button onClick={() => decide(a.id, 'changes_requested')}>Request changes</button>
-                <button className="danger" onClick={() => decide(a.id, 'rejected')}>Reject</button>
+                {a.type === 'task_review' && (
+                  <button disabled={busy === a.id} onClick={() => approveAndRunNext(a)}
+                    title="Approve this stage and dispatch the next ready task in one step.">
+                    {busy === a.id ? 'Working…' : 'Approve + run next'}
+                  </button>
+                )}
+                <button disabled={busy === a.id} onClick={() => decide(a.id, 'changes_requested')}>Request changes</button>
+                <button className="danger" disabled={busy === a.id} onClick={() => decide(a.id, 'rejected')}>Reject</button>
               </div>
             ) : (
               <div className="dim" style={{ fontSize: 12 }}>

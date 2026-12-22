@@ -4,7 +4,8 @@ import { useApp } from '../store/useApp';
 import { api, pollRun } from '../api/client';
 import type { NextActionKind, ProviderInfo, TaskStatus } from '@shos/shared';
 import { deriveNextAction } from '@shos/shared';
-import { engineLabel, friendlyError, taskStatusLabel } from '../labels';
+import { creditsLabel, engineLabel, friendlyError, taskStatusLabel } from '../labels';
+import { runNextWithConfirm } from '../run-helpers';
 
 const STATUS_ORDER: TaskStatus[] = [
   'in_progress', 'review', 'needs_approval', 'blocked', 'failed', 'pending', 'completed', 'cancelled',
@@ -138,7 +139,8 @@ export default function Dashboard() {
         const result = await api.dreamerKickoff(project.id);
         setMessage(result.created ? 'Guided workflow created. Review the five stages on the task board.' : 'The guided workflow already exists.');
       } else if (nextAction.kind === 'run_next') {
-        const accepted = await api.runNextTask(project.id);
+        const accepted = await runNextWithConfirm(project);
+        if (!accepted) return; // founder declined the billed-work confirm
         setMessage(`Task started — ${accepted.agentId ?? 'the agent'} is working…`);
         const finished = await pollRun(accepted.id);
         setMessage(`Task finished with status: ${finished.status}. Review its deliverable before continuing.`);
@@ -207,7 +209,7 @@ export default function Dashboard() {
             <div className="eyebrow">TODAY</div>
             <div className="row-line" style={{ flexWrap: 'wrap', gap: 14 }}>
               {doneToday > 0 && <span><b>{doneToday}</b> task(s) done</span>}
-              {creditsToday > 0 && <span><b>{creditsToday}</b> AI credits used</span>}
+              {creditsToday > 0 && <span><b>{creditsToday}</b> {creditsLabel()} used</span>}
               {runningWorkers > 0 && <span><b>{runningWorkers}</b> AI worker(s) running</span>}
               {stats.pendingApprovals > 0 && (
                 <span><b>{stats.pendingApprovals}</b> decision(s) waiting <Link to="/approvals">→</Link></span>
@@ -305,7 +307,7 @@ export default function Dashboard() {
             {
               done: agentUsage.some(a => a.allocatedAcu != null),
               label: 'Give agents a credit budget',
-              hint: 'Usage page → AI credits per agent',
+              hint: `Usage page → ${creditsLabel()} per agent`,
             },
             {
               done: executions.length > 0 || tasks.some(t => !['pending', 'cancelled'].includes(t.status)),

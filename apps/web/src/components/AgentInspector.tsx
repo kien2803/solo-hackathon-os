@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
 import { useApp } from '../store/useApp';
 import type { Agent } from '@shos/shared';
-import { agentStatusLabel, engineLabel, friendlyError, sessionStatusLabel, taskStatusLabel } from '../labels';
+import { agentStatusLabel, creditsLabel, engineLabel, friendlyError, sessionStatusLabel, taskStatusLabel } from '../labels';
 import CreditBar from './CreditBar';
 
 // Right-panel inspector (Blueprint §3.6): the selected agent's status,
@@ -108,8 +108,8 @@ export default function AgentInspector({ agent }: { agent: Agent | null }) {
       </div>
 
       <div className="inspector-section">
-        <h4 title="AI credits are Devin's billing units (ACU). The budget you set here is yours — it caps how much of the shared account this agent may spend.">
-          AI credits <span className="dim" style={{ cursor: 'help' }}>?</span>
+        <h4 title="Devin's billing units are ACU (AI credits). The budget you set here is yours — it caps how much of the shared account this agent may spend.">
+          {creditsLabel()} <span className="dim" style={{ cursor: 'help' }}>?</span>
         </h4>
         {usage && (
           <>
@@ -121,7 +121,7 @@ export default function AgentInspector({ agent }: { agent: Agent | null }) {
           </>
         )}
         <div className="toolbar" style={{ marginTop: 6 }}>
-          <input placeholder="Credits budget" value={budgetInput}
+          <input placeholder={`${creditsLabel()} budget`} value={budgetInput}
             onChange={e => setBudgetInput(e.target.value)}
             style={{ width: 110 }} type="number" min="0" />
           <button className="ghost" onClick={setAgentBudget}>set</button>

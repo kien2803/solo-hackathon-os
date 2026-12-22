@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SettingsView, SettingsTestResult } from '@shos/shared';
 import { api, ApiError } from '../api/client';
-import { friendlyError } from '../labels';
+import { creditsLabel, friendlyError } from '../labels';
 
 function SourceNote({ source }: { source: 'env' | 'app' | null }) {
   if (source === 'env') {
@@ -60,7 +60,7 @@ export default function SettingsPage() {
 
   const backendLabel = (b: string) => ({
     demo: 'Demo — simulated sessions, no spend',
-    devin: 'Devin — real cloud sessions (billed in AI credits)',
+    devin: `Devin — real cloud sessions (billed in ${creditsLabel()})`,
     orca: 'Orca — local worker CLI',
     disabled: 'Off — real execution disabled',
   } as Record<string, string>)[b] ?? b;
@@ -150,7 +150,7 @@ export default function SettingsPage() {
           </span>
         </h3>
         <p className="dim" style={{ fontSize: 12, margin: '0 0 10px' }}>
-          Runs real coding sessions in the cloud, billed in AI credits (ACU) on
+          Runs real coding sessions in the cloud, billed in {creditsLabel()} on
           your Devin account. Devin uses API-key auth — get yours from the Devin
           dashboard. Give Devin access to the repository you register per project.
         </p>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { useApp } from '../store/useApp';
 import type { BudgetPolicy, UsageRecord } from '@shos/shared';
-import { friendlyError, metricSourceLabel, USAGE_KIND_LABEL } from '../labels';
+import { creditsLabel, friendlyError, metricSourceLabel, usageKindLabel } from '../labels';
 
 type UsageData = Awaited<ReturnType<typeof api.projectUsage>>;
 
@@ -12,8 +12,11 @@ const SCOPE_LABEL: Record<BudgetPolicy['scope'], string> = {
   agent: 'Per agent',
   task: 'Per task',
 };
-const METRIC_LABEL: Record<BudgetPolicy['metric'], string> = {
-  acus: 'AI credits', total_tokens: 'Tokens', sessions: 'Sessions', cost: 'Cost estimate',
+const METRIC_LABEL: Record<BudgetPolicy['metric'], () => string> = {
+  acus: creditsLabel,
+  total_tokens: () => 'Tokens',
+  sessions: () => 'Sessions',
+  cost: () => 'Cost estimate',
 };
 
 function fmtTokens(r: UsageRecord): string {
@@ -104,11 +107,11 @@ export default function UsagePage() {
           <div className="stats-row">
             <div className="stat card">
               <div className="stat-num">{sum.devinAcus.units.toLocaleString()}</div>
-              <div className="stat-label">AI credits used</div>
+              <div className="stat-label">{creditsLabel()} used</div>
             </div>
             <div className="stat card">
               <div className="stat-num">{budgeted.length ? creditsLeft.toLocaleString() : '—'}</div>
-              <div className="stat-label">Credits left{budgeted.length ? '' : ' (no budgets set)'}</div>
+              <div className="stat-label">{creditsLabel()} left{budgeted.length ? '' : ' (no budgets set)'}</div>
             </div>
             <div className="stat card">
               <div className="stat-num">{held.toLocaleString()}</div>
@@ -139,7 +142,7 @@ export default function UsagePage() {
                 {devin.configured ? 'Devin connected' : 'Devin not connected'}
               </span>
               {' '}account quota: <b>not reported by Devin</b>
-              {' — '}consumed <b>{devin.account.consumedUnits}</b> AI credits (confirmed)
+              {' — '}consumed <b>{devin.account.consumedUnits}</b> {creditsLabel()} (confirmed)
               {devin.account.heldUnits > 0 && <>{' · '}<b>{devin.account.heldUnits}</b> held for running work</>}
             </div>
             <div className="dim" style={{ marginTop: 4 }}>{devin.account.note}</div>
@@ -152,8 +155,8 @@ export default function UsagePage() {
         ) : <div className="dim">loading…</div>}
       </div>
 
-      <h2 title="AI credits are Devin's billing units (ACU). 'Held' is reserved for running work — it becomes 'Used' once Devin confirms the real spend, or is released if the run fails.">
-        AI credits per agent <span className="dim" style={{ fontSize: 12, cursor: 'help' }}>?</span>
+      <h2 title="Devin's billing units are ACU (AI credits). 'Held' is reserved for running work — it becomes 'Used' once Devin confirms the real spend, or is released if the run fails.">
+        {creditsLabel()} per agent <span className="dim" style={{ fontSize: 12, cursor: 'help' }}>?</span>
       </h2>
       <div className="card">
         <table className="table">
@@ -203,7 +206,7 @@ export default function UsagePage() {
           )}
           <select value={metric} onChange={e => setMetric(e.target.value as BudgetPolicy['metric'])}>
             {(Object.keys(METRIC_LABEL) as BudgetPolicy['metric'][]).map(k => (
-              <option key={k} value={k}>{METRIC_LABEL[k]}</option>
+              <option key={k} value={k}>{METRIC_LABEL[k]()}</option>
             ))}
           </select>
           <input placeholder="max" value={maxValue} onChange={e => setMaxValue(e.target.value)}
@@ -214,7 +217,7 @@ export default function UsagePage() {
         {(data?.policies ?? []).map(p => (
           <div className="row-line" key={p.id}>
             <span className="badge">{SCOPE_LABEL[p.scope]}{p.scopeId ? ` · ${p.scopeId}` : ''}</span>
-            <span>{METRIC_LABEL[p.metric]} ≤ {p.maxValue}</span>
+            <span>{METRIC_LABEL[p.metric]()} ≤ {p.maxValue}</span>
             <span className="dim">{new Date(p.createdAt).toLocaleDateString()}</span>
             <button className="ghost" onClick={async () => {
               await api.deleteBudgetPolicy(p.id); await load();
@@ -229,7 +232,7 @@ export default function UsagePage() {
           ? <div className="empty">No confirmed usage in the selected window.</div>
           : (
             <table className="table">
-              <thead><tr><th>Day</th><th>AI credits</th><th>LLM tokens</th><th>Sessions</th></tr></thead>
+              <thead><tr><th>Day</th><th>{creditsLabel()}</th><th>LLM tokens</th><th>Sessions</th></tr></thead>
               <tbody>
                 {daily.map(d => (
                   <tr key={d.day}>
@@ -270,7 +273,7 @@ export default function UsagePage() {
               <tr key={r.id}>
                 <td className="dim">{new Date(r.createdAt).toLocaleString()}</td>
                 <td>{r.provider}{r.model ? `/${r.model}` : ''}</td>
-                <td><span className="badge">{USAGE_KIND_LABEL[r.kind] ?? r.kind}</span></td>
+                <td><span className="badge">{usageKindLabel(r.kind)}</span></td>
                 <td className="mono">{r.agentId ?? '—'}</td>
                 <td>{fmtTokens(r)}</td>
                 <td>{r.units != null ? r.units : '—'}{r.costEstimate != null ? ` ($${r.costEstimate.toFixed(4)} est.)` : ''}</td>

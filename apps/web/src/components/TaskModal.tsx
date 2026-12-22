@@ -3,7 +3,7 @@ import { useApp } from '../store/useApp';
 import { api, ApiError, pollRun } from '../api/client';
 import { allowedTransitions, TASK_PRIORITIES } from '@shos/shared';
 import type { AgentTask, TaskStatus, ActivityEvent, AgentRun } from '@shos/shared';
-import { engineLabel, friendlyError, runStatusLabel, sessionStatusLabel, taskStatusLabel } from '../labels';
+import { creditsLabel, engineLabel, friendlyError, runStatusLabel, sessionStatusLabel, taskStatusLabel } from '../labels';
 
 // Combined create + detail modal. Detail mode shows the transition
 // buttons the status machine allows, plus task event history.
@@ -87,7 +87,7 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
           `Let ${task!.assignedAgent} do real AI work on "${task!.title}" via ${engineLabel(resolved)}?` +
           (resolved === 'devin'
             ? (execCfg?.devinMaxAcu
-                ? `\nIt may use up to ${execCfg.devinMaxAcu} AI credits.`
+                ? `\nIt may use up to ${execCfg.devinMaxAcu} ${creditsLabel()}.`
                 : '\nThere is no per-session credit cap configured.')
             : '\nA real coding worker will run on a registered repository.'));
         if (!confirmed) { setRunning(false); return; }
@@ -126,7 +126,7 @@ export default function TaskModal({ task, onClose }: { task: AgentTask | null; o
           `Send "${task!.title}" to a real ${engineLabel(cfg.backend)} worker?` +
           (cfg.backend === 'devin'
             ? (cfg.devinMaxAcu
-                ? `\nIt may use up to ${cfg.devinMaxAcu} AI credits.`
+                ? `\nIt may use up to ${cfg.devinMaxAcu} ${creditsLabel()}.`
                 : '\nThere is no per-session credit cap configured.')
             : '\nA real coding worker will run on a registered repository.'));
         if (!confirmed) { setBusy(false); return; }

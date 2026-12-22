@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../store/useApp';
-import { api } from '../api/client';
+import { api, pollRun } from '../api/client';
+import { runNextWithConfirm } from '../run-helpers';
 import TaskModal from '../components/TaskModal';
 import type { AgentTask, ProviderInfo, TaskStatus } from '@shos/shared';
 
@@ -68,9 +69,12 @@ export default function TaskBoard() {
     if (!project) return;
     setKickingOff(true); setKickoffNote(null);
     try {
-      const run = await api.runNextTask(project.id);
-      setKickoffNote(`The task finished with status “${run.status}” and produced ${run.artifactsWritten} file(s). Review the result before continuing.`);
+      const run = await runNextWithConfirm(project);
+      if (!run) { setKickingOff(false); return; } // founder declined
+      setKickoffNote(`Run ${run.id} started (${run.engine}) — it finishes in the background; the task lands in review when done.`);
+      await pollRun(run.id);
       await refreshProject();
+      setKickoffNote(`Run finished. Review the result before continuing.`);
     } catch (e) { setError((e as Error).message); }
     finally { setKickingOff(false); }
   };

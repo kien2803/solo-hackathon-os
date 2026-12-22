@@ -1,6 +1,7 @@
 // One glanceable budget bar: "8/60 AI credits used" with a fill that
 // turns amber under 20% left and red at zero. Used wherever a per-agent
 // or project budget is shown (inspector, usage page).
+import { creditsLabel } from '../labels';
 
 export default function CreditBar({ used, budget, held }: {
   used: number; budget?: number | null; held?: number;
@@ -8,7 +9,7 @@ export default function CreditBar({ used, budget, held }: {
   if (budget == null) {
     return (
       <div className="dim">
-        {used} AI credits used — no budget set (uncapped)
+        {used} {creditsLabel()} used — no budget set (uncapped)
         {held ? ` · ${held} held for running work` : ''}
       </div>
     );
@@ -19,7 +20,7 @@ export default function CreditBar({ used, budget, held }: {
   return (
     <div>
       <div className="row-line">
-        <b>{used}</b>/{budget} AI credits used
+        <b>{used}</b>/{budget} {creditsLabel()} used
         {held ? <span className="dim"> · {held} held</span> : null}
         <span className="grow" />
         <span className="dim">{left} left</span>

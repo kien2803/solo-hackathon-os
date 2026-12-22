@@ -1,8 +1,35 @@
-// Founder-facing language layer (UX P0) — the UI speaks in plain terms,
-// internal jargon lives in the domain layer only. Every user-visible
-// engine name, status, metric source and error code is translated here
-// so the wording stays consistent across pages.
+// User-facing language layer. Two modes:
+//   plain     — founder terms ("AI credits", "Ready to collect")
+//   technical — domain terms as the API/DB speak them ("ACU",
+//               "awaiting_collection") for operators who read code.
+// The mode is a persisted UI preference; every label function reads it
+// live so the whole app switches without a reload.
+import { useSyncExternalStore } from 'react';
 import { ApiError } from './api/client';
+
+export type Terminology = 'plain' | 'technical';
+const LS_KEY = 'shos-terminology';
+let mode: Terminology = 'plain';
+try {
+  const v = localStorage.getItem(LS_KEY);
+  if (v === 'technical' || v === 'plain') mode = v;
+} catch { /* no storage — default plain */ }
+const listeners = new Set<() => void>();
+
+export function getTerminology(): Terminology { return mode; }
+export function setTerminology(m: Terminology): void {
+  mode = m;
+  try { localStorage.setItem(LS_KEY, m); } catch { /* best effort */ }
+  for (const l of listeners) l();
+}
+/** Subscribe at the app root so a switch re-renders every label. */
+export function useTerminology(): Terminology {
+  return useSyncExternalStore(
+    (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
+    getTerminology,
+  );
+}
+const tech = () => mode === 'technical';
 
 // ── engines / backends ────────────────────────────────────────────────
 export const ENGINE_LABEL: Record<string, string> = {
@@ -13,7 +40,7 @@ export const ENGINE_LABEL: Record<string, string> = {
   disabled: 'Disabled',
 };
 export const engineLabel = (e?: string | null): string =>
-  ENGINE_LABEL[e ?? ''] ?? (e ?? 'auto');
+  tech() ? (e ?? 'auto') : (ENGINE_LABEL[e ?? ''] ?? (e ?? 'auto'));
 
 // ── statuses ──────────────────────────────────────────────────────────
 export const SESSION_STATUS_LABEL: Record<string, string> = {
@@ -25,7 +52,7 @@ export const SESSION_STATUS_LABEL: Record<string, string> = {
   cancelled: 'Cancelled',
 };
 export const sessionStatusLabel = (s: string): string =>
-  SESSION_STATUS_LABEL[s] ?? s;
+  tech() ? s : (SESSION_STATUS_LABEL[s] ?? s);
 
 export const RUN_STATUS_LABEL: Record<string, string> = {
   running: 'Working',
@@ -33,7 +60,8 @@ export const RUN_STATUS_LABEL: Record<string, string> = {
   failed: 'Failed',
   timeout: 'Timed out',
 };
-export const runStatusLabel = (s: string): string => RUN_STATUS_LABEL[s] ?? s;
+export const runStatusLabel = (s: string): string =>
+  tech() ? s : (RUN_STATUS_LABEL[s] ?? s);
 
 export const TASK_STATUS_LABEL: Record<string, string> = {
   pending: 'To do',
@@ -43,7 +71,8 @@ export const TASK_STATUS_LABEL: Record<string, string> = {
   blocked: 'Blocked',
   failed: 'Failed',
 };
-export const taskStatusLabel = (s: string): string => TASK_STATUS_LABEL[s] ?? s;
+export const taskStatusLabel = (s: string): string =>
+  tech() ? s : (TASK_STATUS_LABEL[s] ?? s);
 
 export const AGENT_STATUS_LABEL: Record<string, string> = {
   idle: 'Available',
@@ -51,19 +80,26 @@ export const AGENT_STATUS_LABEL: Record<string, string> = {
   paused: 'Paused',
   error: 'Needs attention',
 };
-export const agentStatusLabel = (s: string): string => AGENT_STATUS_LABEL[s] ?? s;
+export const agentStatusLabel = (s: string): string =>
+  tech() ? s : (AGENT_STATUS_LABEL[s] ?? s);
 
 // ── usage vocabulary ──────────────────────────────────────────────────
-/** 'ACU' is a Devin billing term — the UI calls them AI credits. */
-export const CREDITS = 'AI credits';
-export const metricSourceLabel = (s: string): string => ({
-  actual: 'Confirmed',
-  estimated: 'Estimated',
-  unavailable: 'Not reported',
-})[s] ?? s;
+/** 'ACU' is a Devin billing term — plain mode calls them AI credits. */
+export const creditsLabel = (): string => (tech() ? 'ACU' : 'AI credits');
+export const CREDITS = 'AI credits'; // legacy — prefer creditsLabel()
+
+export const metricSourceLabel = (s: string): string =>
+  tech() ? s : (({
+    actual: 'Confirmed',
+    estimated: 'Estimated',
+    unavailable: 'Not reported',
+  })[s] ?? s);
+
+export const usageKindLabel = (k: string): string =>
+  tech() ? k : (USAGE_KIND_LABEL[k] ?? k);
 
 export const USAGE_KIND_LABEL: Record<string, string> = {
-  devin_acu: CREDITS,
+  devin_acu: 'AI credits',
   llm_tokens: 'LLM tokens',
   session_count: 'Sessions',
 };
@@ -74,7 +110,7 @@ export const APPROVAL_TYPE_LABEL: Record<string, string> = {
   handoff: 'Agent handoff',
 };
 export const approvalTypeLabel = (t: string): string =>
-  APPROVAL_TYPE_LABEL[t] ?? t.replace(/_/g, ' ');
+  tech() ? t : (APPROVAL_TYPE_LABEL[t] ?? t.replace(/_/g, ' '));
 
 // ── next-action kinds (from deriveNextAction) ─────────────────────────
 export const NEXT_ACTION_TITLE: Record<string, string> = {
@@ -116,9 +152,11 @@ const ERROR_HINT: Record<string, string> = {
   BAD_ASSIGNEE: 'Tasks must be assigned to an agent to run.',
 };
 
-/** One founder-friendly line for any thrown error. */
+/** One line for any thrown error. Technical mode leads with the
+ *  DomainError code (what the API actually returned) plus the message. */
 export function friendlyError(e: unknown): string {
   if (e instanceof ApiError) {
+    if (tech()) return `[${e.code}] ${e.message}`;
     const hint = ERROR_HINT[e.code];
     // Prefer the server's own readable message when it's already plain;
     // otherwise fall back to the hint for the code.

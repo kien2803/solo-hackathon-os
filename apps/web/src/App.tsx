@@ -18,6 +18,7 @@ import StudioPage from './pages/StudioPage';
 import SettingsPage from './pages/SettingsPage';
 import NewProjectModal from './components/NewProjectModal';
 import SetupGuide from './components/SetupGuide';
+import { setTerminology, useTerminology } from './labels';
 
 const NAV = [
   { to: '/', label: 'Overview', icon: '▦' },
@@ -41,6 +42,7 @@ export default function App() {
   } = useApp();
   const [showNew, setShowNew] = useState(false);
   const [provider, setProvider] = useState<ProviderInfo | null>(null);
+  const terminology = useTerminology(); // subscribes — switching re-renders every label
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -76,6 +78,13 @@ export default function App() {
           >
             Setup guide
           </button>
+          <div className="term-toggle" role="group" aria-label="Terminology"
+            title="Plain: founder terms. Technical: domain terms as the API speaks them.">
+            <button className={terminology === 'plain' ? 'active' : ''}
+              onClick={() => setTerminology('plain')}>Plain</button>
+            <button className={terminology === 'technical' ? 'active' : ''}
+              onClick={() => setTerminology('technical')}>Technical</button>
+          </div>
         </div>
       </aside>
 

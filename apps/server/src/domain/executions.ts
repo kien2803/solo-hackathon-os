@@ -87,6 +87,7 @@ export class ExecutionService {
   repositories!: {
     resolveFor(projectId: string, repoId?: string | null):
       { id: string; kind: string; locator: string } | null;
+    list(projectId: string): { id: string; kind: string; locator: string; isDefault: boolean }[];
   };
 
   constructor(
@@ -193,7 +194,13 @@ export class ExecutionService {
     // Repository isolation (Phase 7): the session may only target a repo
     // the Founder registered for this project — never a raw path. A
     // backend that needs a local checkout (orca) requires one.
-    const repo = this.repositories.resolveFor(input.projectId, input.repoId ?? null);
+    // When the caller doesn't name a repo, pick a kind-compatible one
+    // (devin → git_remote, orca → local_path), default first — otherwise
+    // every run fails just because the default repo is the wrong kind
+    // for this backend. An explicit repoId stays strictly validated.
+    const repo = input.repoId
+      ? this.repositories.resolveFor(input.projectId, input.repoId)
+      : this.pickCompatibleRepo(input.projectId, bridge.name);
     if (bridge.name === 'orca') {
       if (!repo) {
         throw new DomainError('REPO_REQUIRED',
@@ -609,6 +616,20 @@ export class ExecutionService {
       this.db.exec('ROLLBACK');
       throw e;
     }
+  }
+
+  /** Choose a registered repo the backend can actually use: the default
+   *  when its kind matches, else the first repo of the required kind,
+   *  else the default anyway so the kind check below fails loudly. */
+  private pickCompatibleRepo(projectId: string, backendName: string) {
+    const want = backendName === 'devin' ? 'git_remote'
+      : backendName === 'orca' ? 'local_path' : null;
+    const all = this.repositories.list(projectId);
+    if (!want) return all.find(r => r.isDefault) ?? null;
+    return all.find(r => r.isDefault && r.kind === want)
+      ?? all.find(r => r.kind === want)
+      ?? all.find(r => r.isDefault)
+      ?? null;
   }
 
   private safeTaskTitle(taskId: string): string {

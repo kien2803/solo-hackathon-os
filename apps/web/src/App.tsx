@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { Routes, Route, NavLink, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useApp } from './store/useApp';
 import { api } from './api/client';

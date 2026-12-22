@@ -1081,3 +1081,29 @@ Dashboard → "APP PREVIEW" card → Run app.
   stop no-op) → 224 total. Typecheck + build clean.
 - UI: card shows status badge (running/ready/no app), editable app-url
   field, Run app / Show preview / Stop buttons, open-in-new-tab link.
+
+## 2026-12-23 — Team Chat becomes a group messenger
+
+The team room now looks and behaves like a group chat: a MEMBERS panel
+lists every agent (avatar + role + live status dot), messages render as
+bubbles (founder right-aligned, agents left with named avatars, reporter
+marked, handoffs/events as centered notices), and a new **"Start a
+discussion"** action makes the agents actually talk to EACH OTHER.
+
+- `TeamDiscussion` (team/discussion.ts): POST …/team/discuss {topic?,
+  rounds 1–3, language} starts a background run — each non-paused agent
+  posts one short plain-language message per round, reacting to the last
+  ~8 transcript lines. Every message is one meteredGenerate call (budget
+  + ledger honest), Demo Mode prefixes [DEMO]. One discussion per
+  project (DISCUSSION_RUNNING 409); start/end + failure notices post to
+  the room. GET …/team/discuss reports {running, topic}.
+- `TeamMessageKind` + `'agent'` — actor = agent name.
+- TeamChatPage rewritten as messenger: member panel, bubbles, composer
+  (founder post → reporter answers, unchanged), Report button kept,
+  pending-handoffs collapse kept. Polls the room every 1.5s while a
+  discussion runs so messages stream in live.
+- Verified live on Ollama: 7/7 agents posted in plain Vietnamese,
+  later speakers visibly reacting to earlier ones ("Đồng ý với cả
+  hai…") — ~80s for one round on llama3.2:3b.
+- Tests: 3 new (full round posts + transcript feeding + notices,
+  DISCUSSION_RUNNING, status/default topic) → 227 total.

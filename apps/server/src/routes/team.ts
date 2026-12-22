@@ -48,6 +48,33 @@ export function registerTeamRoutes(app: FastifyInstance, s: Services): void {
     return s.reporter.report(projectId, language ?? 'vi');
   });
 
+  // Group discussion — agents chat with each other in the room.
+  // 202-style: starts in the background; the client polls the feed and
+  // the running flag below.
+  app.get('/api/projects/:id/team/discuss', async req =>
+    s.discussion.status((req.params as { id: string }).id));
+
+  app.post('/api/projects/:id/team/discuss', {
+    schema: {
+      body: {
+        type: 'object',
+        properties: {
+          topic: { type: 'string' },
+          rounds: { type: 'number' },
+          language: { type: 'string' },
+        },
+        additionalProperties: false,
+      },
+    },
+  }, async (req, reply) => {
+    const { topic, rounds, language } = (req.body ?? {}) as {
+      topic?: string; rounds?: number; language?: string;
+    };
+    reply.code(202);
+    return s.discussion.start(
+      (req.params as { id: string }).id, { topic, rounds, language });
+  });
+
   // Handoffs — list/detail + Founder decision.
   app.get('/api/projects/:id/handoffs', async req =>
     s.handoffs.list((req.params as { id: string }).id));

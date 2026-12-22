@@ -176,6 +176,10 @@ export const api = {
     post<TeamMessage>(`/api/projects/${projectId}/team/messages`, { content, language }),
   teamReport: (projectId: string, language?: string) =>
     post<TeamMessage>(`/api/projects/${projectId}/team/report`, { language }),
+  teamDiscussStatus: (projectId: string) =>
+    get<import('@shos/shared').TeamDiscussStatus>(`/api/projects/${projectId}/team/discuss`),
+  startTeamDiscuss: (projectId: string, input: { topic?: string; rounds?: number; language?: string }) =>
+    post<import('@shos/shared').TeamDiscussStatus>(`/api/projects/${projectId}/team/discuss`, input),
   listHandoffs: (projectId: string) => get<AgentHandoff[]>(`/api/projects/${projectId}/handoffs`),
   decideHandoff: (id: string, decision: 'accepted' | 'rejected', createTask?: boolean) =>
     post<AgentHandoff>(`/api/handoffs/${id}/decide`, { decision, createTask }),

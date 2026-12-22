@@ -1,41 +1,107 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../store/useApp';
 import { api } from '../api/client';
-import type { TeamMessage, AgentHandoff } from '@shos/shared';
+import type { Agent, AgentHandoff, TeamMessage } from '@shos/shared';
+import { friendlyError } from '../labels';
 
-// Phase 3 — Team Chat: the shared room between the Founder and the AI
-// workforce. Fed by founder posts, handoff notices, and Team Reporter
-// summaries. The Reporter is read-only and answers on demand — no
-// per-event LLM calls.
+// Team room as a group messenger: agents are room members who can hold
+// a discussion with each other in plain language (Start a discussion),
+// the Founder posts and the Reporter answers in place, handoffs and
+// notable events arrive as centered notices.
 
-const KIND_LABEL: Record<TeamMessage['kind'], string> = {
-  founder: 'You',
-  reporter: 'Team Reporter',
-  handoff: 'Handoff',
-  event: 'Activity',
-};
+const AVATAR_HUES = [210, 150, 280, 20, 340, 180, 95, 260, 45, 310];
+
+function hueOf(name: string): number {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_HUES[h % AVATAR_HUES.length];
+}
+
+function initialsOf(name: string): string {
+  return name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+}
+
+function Avatar({ name, hue }: { name: string; hue: number }) {
+  return (
+    <span className="avatar" style={{ background: `hsl(${hue} 55% 38%)` }}>
+      {initialsOf(name)}
+    </span>
+  );
+}
+
+function Bubble({ m }: { m: TeamMessage }) {
+  const time = new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (m.kind === 'handoff' || m.kind === 'event') {
+    return <div className="chat-notice">{m.kind === 'handoff' ? '⇄ ' : ''}{m.content}</div>;
+  }
+  if (m.kind === 'founder') {
+    return (
+      <div className="bubble-row me">
+        <div className="bubble mine">
+          <div className="bubble-meta">You · {time}</div>
+          <div className="bubble-text">{m.content}</div>
+        </div>
+      </div>
+    );
+  }
+  const name = m.kind === 'reporter' ? 'Team Reporter' : m.actor;
+  const hue = m.kind === 'reporter' ? 190 : hueOf(m.actor);
+  return (
+    <div className="bubble-row">
+      <Avatar name={name} hue={hue} />
+      <div className={`bubble ${m.kind === 'reporter' ? 'reporter' : ''}`}>
+        <div className="bubble-meta" style={{ color: `hsl(${hue} 70% 65%)` }}>
+          {name} · {time}
+        </div>
+        <div className="bubble-text">{m.content}</div>
+      </div>
+    </div>
+  );
+}
 
 export default function TeamChatPage() {
   const { currentProjectId, refreshProject, setError } = useApp();
   const [messages, setMessages] = useState<TeamMessage[]>([]);
   const [handoffs, setHandoffs] = useState<AgentHandoff[]>([]);
+  const [agents, setAgents] = useState<Agent[]>([]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [showHandoffs, setShowHandoffs] = useState(false);
+  const [showDiscuss, setShowDiscuss] = useState(false);
+  const [topic, setTopic] = useState('');
+  const [rounds, setRounds] = useState(1);
+  const [discussing, setDiscussing] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const load = async () => {
     if (!currentProjectId) return;
-    const [msgs, hoffs] = await Promise.all([
+    const [msgs, hoffs, ags] = await Promise.all([
       api.listTeamMessages(currentProjectId),
       api.listHandoffs(currentProjectId),
+      api.listAgents(),
     ]);
     setMessages(msgs);
     setHandoffs(hoffs);
+    setAgents(ags);
   };
 
   useEffect(() => { load().catch(e => setError(e.message)); }, [currentProjectId]);
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages.length]);
+
+  // While a discussion is generating, poll the room so new member
+  // messages stream in live; stop when the room goes quiet again.
+  useEffect(() => {
+    if (!discussing) return;
+    pollRef.current = setInterval(async () => {
+      try {
+        const st = await api.teamDiscussStatus(currentProjectId!);
+        await load();
+        if (!st.running) setDiscussing(false);
+      } catch { setDiscussing(false); }
+    }, 1500);
+    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+  }, [discussing, currentProjectId]);
 
   const send = async () => {
     const content = draft.trim();
@@ -52,14 +118,18 @@ export default function TeamChatPage() {
     }
   };
 
-  const report = async () => {
+  const startDiscussion = async () => {
     if (!currentProjectId || busy) return;
     setBusy(true);
     try {
-      await api.teamReport(currentProjectId, 'vi');
+      await api.startTeamDiscuss(currentProjectId, {
+        topic: topic.trim() || undefined, rounds, language: 'vi',
+      });
+      setDiscussing(true);
+      setShowDiscuss(false);
       await load();
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setBusy(false);
     }
@@ -74,27 +144,54 @@ export default function TeamChatPage() {
 
   return (
     <div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+      <div className="chat-header">
         <h1 className="page-title" style={{ margin: 0 }}>Team Chat</h1>
         <span className="dim" style={{ fontSize: 13 }}>
-          Shared room — your posts, handoffs, and Team Reporter summaries.
+          Group room — the team discusses, you watch and jump in anytime.
         </span>
         <span className="grow" />
         {pending.length > 0 && (
-          <button onClick={() => setShowHandoffs(v => !v)}>
+          <button className="ghost" onClick={() => setShowHandoffs(v => !v)}>
             {pending.length} pending handoff{pending.length > 1 ? 's' : ''}
           </button>
         )}
-        <button className="primary" onClick={report} disabled={busy}>
-          {busy ? 'Working…' : '📋 Generate report'}
+        <button className="ghost" disabled={busy} onClick={async () => {
+          if (!currentProjectId || busy) return;
+          setBusy(true);
+          try { await api.teamReport(currentProjectId, 'vi'); await load(); }
+          catch (e) { setError(friendlyError(e)); }
+          finally { setBusy(false); }
+        }}>📋 Report</button>
+        <button className="primary" disabled={busy || discussing}
+          onClick={() => setShowDiscuss(v => !v)}>
+          {discussing ? 'Discussion running…' : '💬 Start a discussion'}
         </button>
       </div>
+
+      {showDiscuss && (
+        <div className="card discuss-bar">
+          <label className="dim">topic</label>
+          <input value={topic} style={{ flex: 1 }}
+            placeholder="e.g. Is the MVP plan realistic for one week?"
+            onChange={e => setTopic(e.target.value)} />
+          <label className="dim">rounds</label>
+          <select value={rounds} onChange={e => setRounds(Number(e.target.value))}>
+            {[1, 2, 3].map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+          <button className="primary" onClick={startDiscussion} disabled={busy}>
+            {busy ? 'Starting…' : 'Go'}
+          </button>
+          <span className="dim" style={{ fontSize: 12 }}>
+            Each member says one short thing per round, reacting to the others.
+          </span>
+        </div>
+      )}
 
       {showHandoffs && (
         <div className="card" style={{ marginBottom: 12 }}>
           <h3 style={{ marginTop: 0 }}>Pending handoffs</h3>
           {pending.map(h => (
-            <div key={h.id} style={{ borderTop: '1px solid var(--border, #333)', padding: '10px 0' }}>
+            <div key={h.id} style={{ borderTop: '1px solid var(--border)', padding: '10px 0' }}>
               <div style={{ fontSize: 13 }}>
                 <strong>{h.fromAgent} → {h.toAgent}</strong>: {h.objective}
               </div>
@@ -110,41 +207,58 @@ export default function TeamChatPage() {
         </div>
       )}
 
-      <div className="card" style={{ minHeight: 420, display: 'flex', flexDirection: 'column' }}>
-        <div style={{ flex: 1, overflowY: 'auto', maxHeight: 560 }}>
-          {messages.length === 0 && (
-            <p className="dim" style={{ fontSize: 13 }}>
-              Nothing yet. Ask the Team Reporter how the team is doing, or
-              generate a report — handoffs appear here as they happen.
-            </p>
-          )}
-          {messages.map(m => (
-            <div key={m.id} style={{
-              margin: '8px 0', padding: '8px 12px', borderRadius: 8, fontSize: 13,
-              background: m.kind === 'founder' ? 'var(--accent-dim, #1f2a44)' : 'var(--card-bg, #161b28)',
-              border: `1px solid ${m.kind === 'handoff' ? 'var(--warn, #8a6d3b)' : 'var(--border, #222)'}`,
-            }}>
-              <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>
-                {KIND_LABEL[m.kind]} · {new Date(m.createdAt).toLocaleString()}
+      <div className="chat-layout">
+        <aside className="card member-panel">
+          <div className="eyebrow" style={{ marginBottom: 10 }}>MEMBERS</div>
+          {agents.map(a => (
+            <div className="member-row" key={a.id}>
+              <div className="member-avatar">
+                <Avatar name={a.name} hue={hueOf(a.name)} />
+                <span className={`status-dot ${a.status}`} />
               </div>
-              <div style={{ whiteSpace: 'pre-wrap' }}>{m.content}</div>
+              <div>
+                <div className="member-name">{a.name}</div>
+                <div className="member-role">{a.role}</div>
+              </div>
             </div>
           ))}
-          <div ref={bottomRef} />
-        </div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-          <textarea
-            value={draft}
-            onChange={e => setDraft(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
-            placeholder="Ask the team anything — the Reporter answers (Enter to send)"
-            disabled={busy}
-            rows={2}
-            style={{ flex: 1, resize: 'vertical' }}
-          />
-          <button className="primary" onClick={send} disabled={busy || !draft.trim()}>
-            {busy ? '…' : 'Send'}
-          </button>
+          <div className="member-row">
+            <div className="member-avatar">
+              <Avatar name="Team Reporter" hue={190} />
+              <span className="status-dot idle" />
+            </div>
+            <div>
+              <div className="member-name">Team Reporter</div>
+              <div className="member-role">read-only summary</div>
+            </div>
+          </div>
+        </aside>
+
+        <div className="card chat-panel">
+          <div className="chat-stream">
+            {messages.length === 0 && (
+              <p className="dim" style={{ fontSize: 13, textAlign: 'center', marginTop: 60 }}>
+                The room is quiet. Start a discussion to hear the team talk it
+                through — or ask a question below.
+              </p>
+            )}
+            {messages.map(m => <Bubble key={m.id} m={m} />)}
+            {discussing && <div className="chat-notice typing">the team is talking…</div>}
+            <div ref={bottomRef} />
+          </div>
+          <div className="composer">
+            <textarea
+              value={draft}
+              onChange={e => setDraft(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+              placeholder="Say something to the team — the Reporter answers (Enter to send)"
+              disabled={busy}
+              rows={2}
+            />
+            <button className="primary" onClick={send} disabled={busy || !draft.trim()}>
+              {busy ? '…' : 'Send'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

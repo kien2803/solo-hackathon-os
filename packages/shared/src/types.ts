@@ -421,7 +421,13 @@ export interface AgentHandoff {
   updatedAt: string;
 }
 
-export type TeamMessageKind = 'founder' | 'reporter' | 'handoff' | 'event';
+export type TeamMessageKind = 'founder' | 'reporter' | 'handoff' | 'event' | 'agent';
+
+export interface TeamDiscussStatus {
+  /** A group discussion is generating messages right now. */
+  running: boolean;
+  topic: string;
+}
 
 export interface TeamMessage {
   id: string;

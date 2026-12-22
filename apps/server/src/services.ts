@@ -8,6 +8,7 @@ import { ConversationService } from './conversations/service.js';
 import { TeamBoard } from './team/board.js';
 import { HandoffService } from './team/handoffs.js';
 import { TeamReporter } from './team/reporter.js';
+import { TeamDiscussion } from './team/discussion.js';
 import { EventLog } from './domain/event-log.js';
 import { reconcileOnBoot } from './domain/recovery.js';
 import { AgentRegistry } from './domain/agents.js';
@@ -60,6 +61,7 @@ export interface Services {
   board: TeamBoard;
   handoffs: HandoffService;
   reporter: TeamReporter;
+  discussion: TeamDiscussion;
   runner: AgentRunner;
   usage: UsageLedger;
   budget: BudgetGuard;
@@ -157,6 +159,10 @@ export function buildServices(
   const reporter = new TeamReporter(board,
     { events, agents, tasks, artifacts, approvals, executions, handoffs, usage, budget },
     resolvedProvider);
+  // Group-messenger behavior of the room: agents discuss a topic with
+  // each other in plain language, on demand and metered per message.
+  const discussion = new TeamDiscussion(board,
+    { agents, projects, usage, budget }, resolvedProvider);
   const runner = new AgentRunner(
     { agents, projects, tasks, artifacts, evidence, executions, runs, workspace, research, skills: skillResolver, handoffs, board, usage, budget,
       exec: { backend: execCfg.backend, pollTimeoutMs: execCfg.pollTimeoutMs, runTimeoutMs: execCfg.runTimeoutMs } },
@@ -202,6 +208,6 @@ export function buildServices(
     executions, workspace, runs, appRunner, provider: resolvedProvider, bridge, bridges,
     repositories, research,
     execConfig: execCfg, skills, skillResolver, conversations,
-    board, handoffs, reporter, runner, usage, budget, settings,
+    board, handoffs, reporter, discussion, runner, usage, budget, settings,
   };
 }

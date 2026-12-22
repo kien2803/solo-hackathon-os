@@ -400,3 +400,57 @@ code { font-family: var(--mono); font-size: 12px; color: var(--cyan); }
 .setup-step.done .tick { color: var(--green); }
 .setup-step.todo .tick { color: var(--text-dim); }
 .setup-step .hint { color: var(--text-dim); }
+
+/* ── Team Chat — group messenger ─────────────────────────────────────── */
+.chat-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.chat-layout { display: flex; gap: 14px; align-items: stretch; }
+.member-panel { width: 220px; flex-shrink: 0; padding: 14px 12px; }
+.member-row { display: flex; gap: 10px; align-items: center; padding: 7px 4px; }
+.member-avatar { position: relative; flex-shrink: 0; }
+.avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 50%;
+  font-size: 12px; font-weight: 700; color: #fff; flex-shrink: 0;
+}
+.status-dot {
+  position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px;
+  border-radius: 50%; border: 2px solid var(--bg);
+}
+.status-dot.working { background: var(--green); }
+.status-dot.idle { background: var(--text-dim); }
+.status-dot.paused { background: var(--orange); }
+.status-dot.error { background: var(--red); }
+.member-name { font-size: 13px; font-weight: 600; }
+.member-role { font-size: 11px; color: var(--text-dim); }
+
+.chat-panel { flex: 1; display: flex; flex-direction: column; min-height: 480px; }
+.chat-stream { flex: 1; overflow-y: auto; max-height: 62vh; padding: 4px 6px; }
+.bubble-row { display: flex; gap: 10px; margin: 10px 0; align-items: flex-end; }
+.bubble-row.me { justify-content: flex-end; }
+.bubble {
+  max-width: 72%; padding: 9px 13px; border-radius: 14px;
+  background: #1c2333; border: 1px solid var(--border); font-size: 13px;
+}
+.bubble.mine {
+  background: #1f3a5f; border-color: #2f5285;
+  border-bottom-right-radius: 4px;
+}
+.bubble.reporter { border-color: #1a6a75; }
+.bubble-row:not(.me) .bubble { border-bottom-left-radius: 4px; }
+.bubble-meta { font-size: 11px; color: var(--text-dim); margin-bottom: 4px; }
+.bubble-text { white-space: pre-wrap; line-height: 1.45; }
+.chat-notice {
+  text-align: center; font-size: 12px; color: var(--text-dim);
+  margin: 10px 0;
+}
+.chat-notice.typing { font-style: italic; }
+.composer { display: flex; gap: 8px; margin-top: 12px; }
+.composer textarea { flex: 1; resize: vertical; }
+.discuss-bar {
+  display: flex; gap: 10px; align-items: center;
+  padding: 10px 14px; margin-bottom: 12px;
+}
+@media (max-width: 900px) {
+  .chat-layout { flex-direction: column; }
+  .member-panel { width: 100%; }
+}

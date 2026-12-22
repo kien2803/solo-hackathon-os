@@ -45,7 +45,11 @@ interface DevinMessagesDoc {
 // Exact-match status vocabularies — never substring-match (`finished`
 // would otherwise match 'unfinished').
 const STATUS_DONE = new Set(['exit', 'exited']);
-const STATUS_BAD = new Set(['error', 'suspended', 'terminated', 'expired', 'failed']);
+const STATUS_BAD = new Set(['error', 'terminated', 'expired', 'failed']);
+// 'suspended' needs the detail: inactivity/user_request are pauses the
+// session can resume from (work, incl. PRs, may already exist) — only
+// quota/credit/limit suspensions are true failures.
+const SUSPEND_RESUMABLE = new Set(['inactivity', 'user_request', '']);
 
 export class DevinBridge implements ExecutionBridge {
   name = 'devin';
@@ -153,6 +157,9 @@ export class DevinBridge implements ExecutionBridge {
     const detail = (doc.status_detail ?? '').toLowerCase();
     // A finished task says 'running' + 'finished' — check detail first.
     if (detail === 'finished' || STATUS_DONE.has(st)) return 'done';
+    if (st === 'suspended') {
+      return SUSPEND_RESUMABLE.has(detail) ? 'done' : 'failed';
+    }
     if (STATUS_BAD.has(st)) return 'failed';
     return 'running';
   }

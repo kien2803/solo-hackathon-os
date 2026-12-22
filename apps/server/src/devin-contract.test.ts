@@ -62,6 +62,13 @@ describe('DevinBridge.status — v3 status/status_detail contract', () => {
     expect(await bridge.status(fakeSession())).toBe('failed');
     stubFetch(doc({ status: 'error' }));
     expect(await bridge.status(fakeSession())).toBe('failed');
+    // Real-world: Devin auto-suspends idle sessions even after finishing
+    // work (observed 2026-12-22 — PR produced, then 'inactivity'). That
+    // is a collectable end state, not a failure.
+    stubFetch(doc({ status: 'suspended', status_detail: 'inactivity' }));
+    expect(await bridge.status(fakeSession())).toBe('done');
+    stubFetch(doc({ status: 'suspended', status_detail: 'user_request' }));
+    expect(await bridge.status(fakeSession())).toBe('done');
     stubFetch(doc({ status: 'running', status_detail: 'working' }));
     expect(await bridge.status(fakeSession())).toBe('running');
     stubFetch(doc({ status: 'new' }));

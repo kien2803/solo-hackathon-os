@@ -1,0 +1,70 @@
+{
+  "title": "Choose the visual world — Solo Hackathon OS",
+  "question": "The roll assigned Call Sheet — a film production's daily sheet, where the AI team is the cast and every task is a numbered scene. Keep it, take an alternate, or re-roll.",
+  "options": [
+    {
+      "id": "assigned",
+      "kind": "assigned",
+      "label": "Call Sheet",
+      "kicker": "THE ROLL",
+      "lineage": "film production daily call sheets",
+      "thesis": "The workday runs on one printed sheet: cast listed, scenes numbered, every line shot, held, or wrapped — a control room that reads like a shooting schedule, not a dev tool.",
+      "palette": ["#f5f1e6", "#1b1a17", "#a42319", "#6d6a5f", "#e9d98f"],
+      "materials": ["photocopy paper", "ruled boxes", "stamp ink", "pencil marks"],
+      "viewport": "Standard app shell — left rail nav, work area. The dashboard leads with TODAY'S SHOOT: the five stages as a scene row with numbered scene slugs and stamped states (SHOT / HOLD / WRAPPED / NO SHOT). Below: cast column (agents with call status), scenes list (tasks as SCENE 12 — BUILD API — STANDBY), and the pending approval framed as the director's signature box. Signature move: statuses are rubber-stamp marks printed onto ruled boxes, not pill chips.",
+      "risk": "Reads as a theme costume if the stamps and scene numbers decorate instead of carrying state.",
+      "raised": [
+        {"from": "darkroom exposure record", "raise": "State also reads without colour — stamps carry weight and pattern (solid = done, outline = pending, struck = cancelled), so meaning survives grayscale."},
+        {"from": "factory records sleeve", "raise": "Every work item carries its printed catalog number — task #, run #, session id treated as real entries, never hidden metadata."},
+        {"from": "botanical folio", "raise": "Every stage renders on one fixed plate — same box, same position — so progress is visible by comparing plates, not reading text."}
+      ],
+      "comp": ".impeccable/mocks/decision/assigned.webp"
+    },
+    {
+      "id": "model-pick",
+      "kind": "pick",
+      "label": "Morning Briefing",
+      "kicker": "IMPECCABLE’S PICK",
+      "lineage": "newspaper front pages, editorial briefing hierarchy",
+      "thesis": "The dashboard is a front page: the next decision is the lead story set as a headline, everything else ranked beneath in columns — management reading, not monitoring.",
+      "palette": ["#faf7ef", "#141412", "#b3141f", "#8a8778"],
+      "materials": ["newsprint", "hairline rules", "condensed headline type", "byline captions"],
+      "viewport": "App shell with top masthead strip (project name + edition date). The pending approval becomes the lead story — large condensed headline, kicker rule, summary. Tasks run as ranked columns like a page layout; the team room reads as a quotes-and-dispatch sidebar; reporter output is literally typeset as an article. Signature move: hierarchy by editorial weight — the thing needing your decision is always the biggest type on the page.",
+      "risk": "Also the direction most runs in this category land on — editorial dashboards are a familiar lane; novelty is low, clarity is high.",
+      "comp": ".impeccable/mocks/decision/model-pick.webp"
+    },
+    {
+      "id": "challenger-console",
+      "kind": "challenger",
+      "catalogId": "digital-design-canon-dark-first-developer-console",
+      "label": "Graphite Console",
+      "verdict": "competitive",
+      "lineage": "dark-first developer consoles",
+      "thesis": "Graphite ground, hairline seams, syntax-derived state colour — the polished version of what the app already is.",
+      "palette": ["#0f1115", "#1a1d24", "#e8eaf0", "#3b82f6"],
+      "materials": ["hairline seams", "tabular figures", "isolated destructive actions"],
+      "viewport": "The incumbent world, executed at full fidelity: persistent panels, panel-action controls, priority-collapse responsive.",
+      "case": "Wins on product clarity — it is the working-tool convention done right — but loses on audience identification: it reads as an engineer's console, and the founder asked to manage, not operate a terminal. Held in the re-roll pool; the canon card below already plays this world straight as the standing exit.",
+      "risk": "Keeps the identity the redesign exists to replace.",
+      "comp": ".impeccable/mocks/decision/challenger-console.webp",
+      "hero": "https://impeccable.style/worlds/cards/digital-design-canon-dark-first-developer-console-hero.webp",
+      "board": "https://impeccable.style/worlds/cards/digital-design-canon-dark-first-developer-console.webp"
+    },
+    {"id": "challenger-exposure", "kind": "challenger", "catalogId": "operate-b-exposure-record-zone-sheets", "label": "Exposure Record", "verdict": "declined", "case": "Darkroom hatching is a photo-process costume on a management screen; the sheet-overlapping topology would fight standard navigation.", "kept": "State rendered as pattern and weight, not colour alone — raised onto the assigned direction.", "hero": "https://impeccable.style/worlds/cards/operate-b-exposure-record-zone-sheets-hero.webp"},
+    {"id": "challenger-labanotation", "kind": "challenger", "catalogId": "notation-diagram-systems-labanotation", "label": "Labanotation Score", "verdict": "declined", "case": "A vertical dance staff is a notation system the founder does not read; bilateral symmetry serves a body, not a board.", "kept": "Duration as measured length — task time could draw as extent rather than digits.", "hero": "https://impeccable.style/worlds/cards/notation-diagram-systems-labanotation-hero.webp"},
+    {"id": "challenger-factory", "kind": "challenger", "catalogId": "brand-identity-canon-saville-catalog-sleeve", "label": "Factory Catalogue", "verdict": "declined", "case": "Near-black ground with coded colour strips is the rut in a costume — and replacing names with colour codes contradicts the plain-language product truth.", "kept": "Every artifact carries a real printed catalog number — raised onto the assigned direction.", "hero": "https://impeccable.style/worlds/cards/brand-identity-canon-saville-catalog-sleeve-hero.webp"},
+    {"id": "challenger-jcard", "kind": "challenger", "catalogId": "vernacular-ephemera-cassette-j-card", "label": "Cassette J-Card", "verdict": "declined", "case": "Hand-lettered ballpoint charm reads lo-fi hobbyist; a founder's control tool needs authority the handwriting cannot carry at scale.", "kept": "The hard-half discipline — a side that must not overflow; stages stay bounded.", "hero": "https://impeccable.style/worlds/cards/vernacular-ephemera-cassette-j-card-hero.webp"},
+    {"id": "challenger-folio", "kind": "challenger", "catalogId": "editorial-sequence-montage-botanical-folio-season", "label": "Botanical Folio", "verdict": "declined", "case": "Cream plates and engraved italics belong to a reader's surface; a manager's tool with five life stages would read as a museum catalogue.", "kept": "Registered comparison — the fixed plate shared across stages is raised onto the assigned direction.", "hero": "https://impeccable.style/worlds/cards/editorial-sequence-montage-botanical-folio-season-hero.webp"}
+  ],
+  "reroll": { "registers": ["safer", "bolder"] },
+  "buildPath": { "value": "code" },
+  "canon": true,
+  "canonCard": {
+    "kind": "canon",
+    "label": "The category standard",
+    "thesis": "The polished dark operations console — what this category ships, executed impeccably.",
+    "palette": ["#0f1115", "#1a1d24", "#e8eaf0", "#3b82f6"],
+    "materials": ["hairline grid", "system sans", "single accent"],
+    "viewport": "The familiar SaaS console: dark shell, card grid, status pills, one blue accent — done at Linear/Vercel craft level."
+  }
+}

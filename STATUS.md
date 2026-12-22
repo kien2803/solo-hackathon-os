@@ -1107,3 +1107,35 @@ discussion"** action makes the agents actually talk to EACH OTHER.
   hai…") — ~80s for one round on llama3.2:3b.
 - Tests: 3 new (full round posts + transcript feeding + notices,
   DISCUSSION_RUNNING, status/default topic) → 227 total.
+
+## 2026-12-23 — Redesign pass 1: canon dark operations console (impeccable)
+
+Installed the `impeccable` design skill (clone at ../_impeccable-src,
+invoked via its scripts) and ran its full decision flow: `context` →
+`init` wrote `apps/web/PRODUCT.md` (solo-founder manager, bilingual
+EN-default confirmed) → direction roll (`concept-seed`, mode=operate)
+assigned "Call Sheet" but the founder chose the standing exit on the
+decision page: **the category standard — a polished dark ops console,
+executed at top-tier craft, true to the app's own spirit**. Direction
+contract recorded in `apps/web/.impeccable/surfaces/src.md`.
+
+- `index.css` rewritten as a coherent design system: refined graphite
+  ramp (bg0–bg4), hairline rgba seams, one blue accent reserved for
+  primary actions + focus, semantic state colors carried as tinted
+  pill badges (replaces outlined mono tags), tabular-figure stats,
+  themed selection/caret/scrollbars, focus rings, 100–120ms ease-out
+  transitions, no resting shadows (only dropdowns/modals get depth).
+- `App.tsx`: unicode nav glyphs replaced with an authored inline-SVG
+  icon set (single 1.5px stroke, currentColor, 18px box).
+- `Dashboard`: new `.stage-strip` — slim segmented 5-stage progress
+  under the page heading (done/active/blocked states) per the
+  contract's FIRST VIEWPORT.
+- Fixed a pre-existing class collision: `.setup-step` styled both the
+  guide rows and the inline tick checklist — checklist now uses
+  `.setup-step.inline`.
+- Verified: `impeccable detect` clean on changed files; desktop +
+  mobile captures reviewed; 227 tests, typecheck, build all green.
+- `.gitignore`: `.impeccable/shots/` + `.impeccable/mocks/` excluded.
+- Skill not yet vendored into the repo — lives at ../_impeccable-src;
+  copy `.devin/skills/impeccable` into the project if a permanent
+  install is wanted.

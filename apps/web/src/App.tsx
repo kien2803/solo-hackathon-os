@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Routes, Route, NavLink, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useApp } from './store/useApp';
 import { api } from './api/client';
@@ -20,19 +20,27 @@ import NewProjectModal from './components/NewProjectModal';
 import SetupGuide from './components/SetupGuide';
 import { setTerminology, useTerminology } from './labels';
 
+// Single authored icon set — one stroke weight, currentColor, 18px box.
+const I = (d: string) => (
+  <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor"
+    strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {d.split('|').map((p, i) => <path key={i} d={p} />)}
+  </svg>
+);
+
 const NAV = [
-  { to: '/', label: 'Overview', icon: '▦' },
-  { to: '/command', label: 'Command', icon: '◎' },
-  { to: '/team', label: 'Team Chat', icon: '◫' },
-  { to: '/tasks', label: 'Tasks', icon: '☷' },
-  { to: '/agents', label: 'AI Team', icon: '◈' },
-  { to: '/studio', label: 'Studio', icon: '⧉' },
-  { to: '/workspace', label: 'Files', icon: '▤' },
-  { to: '/evidence', label: 'Evidence', icon: '⚖' },
-  { to: '/usage', label: 'Usage', icon: '◍' },
-  { to: '/activity', label: 'Activity', icon: '◔' },
-  { to: '/approvals', label: 'My Decisions', icon: '✓' },
-  { to: '/settings', label: 'Settings', icon: '⚙' },
+  { to: '/', label: 'Overview', icon: I('M2 2h6v6H2z|M10 2h6v6h-6z|M2 10h6v6H2z|M10 10h6v6h-6z') },
+  { to: '/command', label: 'Command', icon: I('M9 15.5A6.5 6.5 0 1 0 9 2.5a6.5 6.5 0 0 0 0 13z|M9 11.5A2.5 2.5 0 1 0 9 6.5a2.5 2.5 0 0 0 0 5z') },
+  { to: '/team', label: 'Team Chat', icon: I('M15 11.5a2 2 0 0 1-2 2H6l-3.5 3v-11a2 2 0 0 1 2-2H13a2 2 0 0 1 2 2z') },
+  { to: '/tasks', label: 'Tasks', icon: I('M2.5 5h9|M2.5 9h9|M2.5 13h9|M14.5 4l1 1 1.8-2|M14.5 8l1 1 1.8-2|M14.5 12l1 1 1.8-2') },
+  { to: '/agents', label: 'AI Team', icon: I('M6.5 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z|M2 15.5c0-2.5 2-4.5 4.5-4.5s4.5 2 4.5 4.5|M12 8a2 2 0 1 0 0-4|M12.5 11c2 .5 3.5 2.3 3.5 4.5') },
+  { to: '/studio', label: 'Studio', icon: I('M2.5 2.5h13v13h-13z|M6.5 2.5v13|M6.5 7h9') },
+  { to: '/workspace', label: 'Files', icon: I('M2.5 4.5a1 1 0 0 1 1-1h3l1.5 2h6.5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z') },
+  { to: '/evidence', label: 'Evidence', icon: I('M9 2.5v13|M4 15.5h10|M9 5h5l-1.5 3.5a2.5 2.5 0 0 1-5 0L6 5h3') },
+  { to: '/usage', label: 'Usage', icon: I('M3 15.5v-6|M7.5 15.5v-9|M12 15.5v-4|M16 15.5H2') },
+  { to: '/activity', label: 'Activity', icon: I('M2 9h3l2-5 3 10 2-5h4') },
+  { to: '/approvals', label: 'My Decisions', icon: I('M9 15.5A6.5 6.5 0 1 0 9 2.5a6.5 6.5 0 0 0 0 13z|M6 9.2l2 2 4-4.2') },
+  { to: '/settings', label: 'Settings', icon: I('M9 11.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z|M9 2v1.8|M9 14.2V16|M2 9h1.8|M14.2 9H16|M4 4l1.3 1.3|M12.7 12.7L14 14|M14 4l-1.3 1.3|M5.3 12.7L4 14') },
 ];
 
 export default function App() {
@@ -60,7 +68,7 @@ export default function App() {
         <nav aria-label="Main navigation">
           {NAV.map(n => (
             <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => isActive ? 'active' : ''}>
-              <span aria-hidden="true">{n.icon}</span> {n.label}
+              <span className="nav-ico">{n.icon}</span> {n.label}
               {n.to === '/approvals' && pendingApprovals > 0 && <span className="badge needs_approval nav-count">{pendingApprovals}</span>}
             </NavLink>
           ))}

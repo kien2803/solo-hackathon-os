@@ -195,6 +195,22 @@ export default function Dashboard() {
         <Link className="subtle-link" to="/tasks">View all work →</Link>
       </div>
 
+      {hasDreamerWorkflow && (
+        <div className="stage-strip" aria-label="Guided workflow progress">
+          {workflow.map((s, i) => {
+            const cls = s.status === 'completed' ? 'done'
+              : s.status === 'failed' || s.status === 'blocked' ? 'blocked'
+              : s.status !== 'not_started' && s.status !== 'cancelled' && s.status !== 'pending' ? 'active' : '';
+            return (
+              <div key={s.key} className={`stage-seg ${cls}`} title={`${s.label} — ${s.agent}`}>
+                <span className="seg-num">{s.status === 'completed' ? '✓' : i + 1}</span>
+                <span className="seg-label">{s.label}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {provider?.demo && (
         <div className="demo-notice" role="status">
           <b>Demo Mode is on.</b> The AI team currently generates clearly labelled sample output, not real AI analysis. Configure a real LLM before relying on its research or proposal. <Link to="/agents">View AI Team setup →</Link>
@@ -349,7 +365,7 @@ export default function Dashboard() {
                 Setup — {doneCount}/{steps.length} done
               </div>
               {steps.map((s, i) => (
-                <div key={i} className={`setup-step ${s.done ? 'done' : 'todo'}`}>
+                <div key={i} className={`setup-step inline ${s.done ? 'done' : 'todo'}`}>
                   <span className="tick">{s.done ? '✓' : '○'}</span>
                   <span>{s.label}{!s.done && s.hint && <span className="hint"> — {s.hint}</span>}</span>
                 </div>

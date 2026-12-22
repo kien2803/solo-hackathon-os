@@ -5,3 +5,7 @@ dist/
 .env.*
 data/
 /workspace/
+
+# impeccable workflow artifacts (screenshots, mocks)
+.impeccable/shots/
+.impeccable/mocks/

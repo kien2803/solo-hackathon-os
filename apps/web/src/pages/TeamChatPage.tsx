@@ -29,8 +29,25 @@ function Avatar({ name, hue }: { name: string; hue: number }) {
   );
 }
 
+// Humanized timestamps — messenger convention: relative for recent
+// messages, clock time for today, date for older.
+function timeAgo(iso: string): string {
+  const then = new Date(iso).getTime();
+  const diffSec = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (diffSec < 45) return 'just now';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return 'yesterday';
+  if (days < 7) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
 function Bubble({ m }: { m: TeamMessage }) {
-  const time = new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const abs = new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const time = <span title={abs}>{timeAgo(m.createdAt)}</span>;
   if (m.kind === 'handoff' || m.kind === 'event') {
     return <div className="chat-notice">{m.kind === 'handoff' ? '⇄ ' : ''}{m.content}</div>;
   }

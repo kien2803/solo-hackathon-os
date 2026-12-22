@@ -1,5 +1,6 @@
 import type { ChatMessage } from '../runtime/providers/types.js';
 import type { Conversation, ConversationMessage, Agent } from '@shos/shared';
+import { humanStyle } from '../team/humanize.js';
 
 // Conversation context builder — what the agent sees in a chat turn.
 // Unlike a task run, chat is conversational: the system prompt is the
@@ -29,7 +30,9 @@ export function buildChatMessages(input: {
     `- Answer conversationally and concretely. You have no tools in chat — ` +
     `if the Founder wants a deliverable, say so plainly: the conversation ` +
     `can be converted into a task, which runs with your full tool set.\n` +
-    `- The same evidence rules apply: never invent facts, sources or results.`;
+    `- The same evidence rules apply: never invent facts, sources or results.\n` +
+    `- Match the Founder's language — Vietnamese in, Vietnamese out.\n\n` +
+    humanStyle('en');
 
   const history = input.history.slice(-MAX_HISTORY).map(m => ({
     role: (m.role === 'founder' ? 'user' : m.role === 'agent' ? 'assistant' : 'system') as ChatMessage['role'],

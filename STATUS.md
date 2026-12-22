@@ -1139,3 +1139,23 @@ contract recorded in `apps/web/.impeccable/surfaces/src.md`.
 - Skill not yet vendored into the repo — lives at ../_impeccable-src;
   copy `.devin/skills/impeccable` into the project if a permanent
   install is wanted.
+
+## 2026-12-23 — Humanizer layer for chat-facing prompts
+
+Founder asked to install github.com/humanizr/humanizer for better agent
+chat — that repo is a **.NET** string/date library, not installable in
+this stack and not an AI-text humanizer. Implemented the equivalent
+intent instead: `team/humanize.ts` holds bilingual "talk like a
+person" style rules (no sycophantic openers, no AI-isms, no bullet
+lists in chat, name teammates when reacting) injected into the three
+chat surfaces — discussion, reporter Q&A, founder↔agent chat (with a
+match-the-founder-language note). Structured REPORT_FORMAT left as is.
+TeamChatPage timestamps are now humanized ("2 min ago", "yesterday"
+with absolute time on hover).
+
+- Verified live on Ollama: discussion ran, rules confirmed injected
+  (new test asserts the system prompt). Honest caveat: llama3.2:3b
+  follows the style rules weakly — repeated "Tôi nghĩ chúng ta nên…"
+  formulas persist; a bigger instruct model (qwen2.5:7b+) would honor
+  them far better.
+- Tests: 227 total, typecheck + build clean.

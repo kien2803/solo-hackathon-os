@@ -12,6 +12,7 @@ import type { UsageLedger } from '../usage/ledger.js';
 import type { BudgetGuard } from '../usage/budget-guard.js';
 import { meteredGenerate } from '../usage/metered.js';
 import { DomainError } from '../domain/errors.js';
+import { humanStyle } from './humanize.js';
 
 // TeamReporter — read-only system service (Blueprint 3.3). It is NOT an
 // agent: no tools, no workspace writes, no code execution. It reads team
@@ -158,7 +159,8 @@ export class TeamReporter {
       { role: 'system', content:
         `You are the Team Reporter for a founder-led AI workforce — read-only.\n` +
         `Answer the Founder's question using only the supplied facts. ` +
-        `Be brief and plain; say what you don't know. ${langNote}` },
+        `Be brief and plain; say what you don't know. ${langNote}\n\n` +
+        humanStyle(language) },
       { role: 'user', content: `Facts:\n${facts}\n\nQuestion: ${question.trim()}` },
     ], projectId);
     const label = this.provider.isDemo ? '[DEMO] ' : '';

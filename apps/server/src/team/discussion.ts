@@ -7,6 +7,7 @@ import type { LLMProvider } from '../runtime/providers/types.js';
 import type { UsageLedger } from '../usage/ledger.js';
 import type { BudgetGuard } from '../usage/budget-guard.js';
 import { meteredGenerate } from '../usage/metered.js';
+import { humanStyle } from './humanize.js';
 
 // TeamDiscussion — the group-messenger behavior of the team room. On
 // demand the founder starts a discussion: each (non-paused) agent posts
@@ -79,7 +80,8 @@ export class TeamDiscussion {
                     `said when relevant, speak only from your own role's perspective, and ` +
                     `avoid jargon. Do not invent progress — only claim what the stated ` +
                     `facts support.\n` +
-                    `Project goal: ${goal || '(not set)'}.`,
+                    `Project goal: ${goal || '(not set)'}.\n\n` +
+                    humanStyle(language),
                 },
                 {
                   role: 'user',

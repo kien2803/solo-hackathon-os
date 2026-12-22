@@ -822,3 +822,19 @@ graceful stop). Verified: 203/203 tests, typecheck + build clean.
 
 **Docs**: `docs/QUICKSTART.md` founder walkthrough; README quick-start,
 single-process architecture note, branding.
+
+**Post-commit review fixes** (caught in self-review, now tested):
+- `runStep` spawned `npm.cmd` directly — post-CVE-2024-27980 Node throws
+  EINVAL on .cmd without a shell (verified on this machine, Node 26).
+  First-launch `npm ci` would have crashed. Now `cmd.exe /d /s /c` on
+  Windows (no shell:true — that only concatenates args, DEP0190).
+- Bridges got a SPREAD COPY of execConfig — Settings-saved Devin creds
+  mutated the original while DevinBridge read its stale copy → every
+  dispatch still failed EXEC_BACKEND_UNAVAILABLE until restart.
+  `resolveExecutionBridge(cfg, backend)` now shares the live config.
+- Health-wait now races the child's exit — a crashed server reports
+  immediately instead of polling for 90 s.
+- `settings.view().llm.configured` could report true on a partial env
+  group; now mirrors resolveProvider's all-three-fields rule.
+- `clearLlm`/`clearDevin` now emit `settings.updated` audit events like
+  the update paths.

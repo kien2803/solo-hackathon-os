@@ -94,7 +94,13 @@ const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 function runStep(label, args, cwd = repoRoot) {
   return new Promise((resolve, reject) => {
     console.log(`\n▸ ${label}…`);
-    const child = spawn(args[0], args.slice(1), { cwd, stdio: 'inherit' });
+    // On Windows npm IS npm.cmd — post-CVE-2024-27980 Node refuses to
+    // spawn .cmd directly (EINVAL) and shell:true only concatenates args
+    // (DEP0190). cmd.exe is a real .exe: spawns cleanly, args stay separate.
+    const win = process.platform === 'win32';
+    const child = win
+      ? spawn('cmd.exe', ['/d', '/s', '/c', ...args], { cwd, stdio: 'inherit' })
+      : spawn(args[0], args.slice(1), { cwd, stdio: 'inherit' });
     child.on('error', reject);
     child.on('exit', code =>
       code === 0 ? resolve() : reject(new Error(`${label} failed (exit ${code})`)));
@@ -210,7 +216,11 @@ async function main() {
   });
 
   console.log(`▸ Waiting for the workspace to come up at ${url}…`);
-  const ready = await waitForHealth(port);
+  // Bail immediately if the child crashes — no point polling a dead server.
+  const ready = await Promise.race([
+    waitForHealth(port),
+    new Promise(resolve => child.once('exit', () => resolve(false))),
+  ]);
   if (!ready) {
     console.error('✗ The server did not become ready in time.');
     console.error(`  Check the log: ${path.join(logsDir, 'server.log')}`);

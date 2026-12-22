@@ -382,10 +382,17 @@ export class DisabledExecutionBridge implements ExecutionBridge {
   async stop(): Promise<StopOutcome> { return 'stopped'; }
 }
 
-export function resolveExecutionBridge(cfg: ExecConfig): ExecutionBridge {
-  if (cfg.backend === 'demo') return new DemoExecutionBridge();
-  if (cfg.backend === 'disabled') return new DisabledExecutionBridge();
-  if (cfg.backend === 'devin') {
+/**
+ * `backend` only selects the bridge CLASS — the same cfg object is shared
+ * with the instance so Settings-saved credentials (mutating ExecConfig)
+ * reach the bridge on its next call, without a restart.
+ */
+export function resolveExecutionBridge(
+  cfg: ExecConfig, backend: ExecConfig['backend'] = cfg.backend,
+): ExecutionBridge {
+  if (backend === 'demo') return new DemoExecutionBridge();
+  if (backend === 'disabled') return new DisabledExecutionBridge();
+  if (backend === 'devin') {
     // Credentials are checked at dispatch time so a missing key fails as
     // EXEC_BACKEND_UNAVAILABLE rather than at boot.
     return new DevinBridge(cfg);

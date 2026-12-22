@@ -65,9 +65,14 @@ export class SettingsService {
     const envLlm = this.envManaged.llm();
     const envDevin = this.envManaged.devin();
     const envBackend = this.envManaged.backend();
+    // configured mirrors resolveProvider(): all three fields must be set
+    // on the winning source — a partial env group still yields demo.
+    const llmConfigured = envLlm
+      ? Boolean(this.env.SHOS_LLM_API_KEY && this.env.SHOS_LLM_BASE_URL && this.env.SHOS_LLM_MODEL)
+      : Boolean(stored.llm?.apiKey && stored.llm.baseUrl && stored.llm.model);
     return {
       llm: {
-        configured: envLlm || Boolean(stored.llm?.apiKey && stored.llm.baseUrl && stored.llm.model),
+        configured: llmConfigured,
         source: envLlm ? 'env' : (stored.llm ? 'app' : null),
         // Non-secret fields are displayable; the key itself never leaves.
         baseUrl: envLlm ? (this.env.SHOS_LLM_BASE_URL ?? null) : (stored.llm?.baseUrl ?? null),
@@ -153,6 +158,8 @@ export class SettingsService {
     delete stored.llm;
     saveSettings(this.dataDir, stored, this.store);
     this.deps.provider.set(resolveProvider({ baseUrl: null, apiKey: null, model: null }));
+    this.deps.events?.append('', 'settings.updated', 'human',
+      'AI reasoning provider disconnected via Settings');
   }
 
   clearDevin(): void {
@@ -164,6 +171,8 @@ export class SettingsService {
     cfg.devinOrgId = null;
     cfg.devinBaseUrl = 'https://api.devin.ai';
     cfg.devinMaxAcu = null;
+    this.deps.events?.append('', 'settings.updated', 'human',
+      'Devin execution provider disconnected via Settings');
   }
 
   setExecBackend(backend: string): void {

@@ -9,6 +9,9 @@ import {
   loadSettings, saveSettings, effectiveSettings, maskSecret,
 } from './config/app-settings.js';
 import { loadConfig } from './config.js';
+import { openDatabase } from './db/database.js';
+import { buildServices } from './services.js';
+import type { ExecutionSession } from '@shos/shared';
 
 // Desktop experience — in-app provider setup, encrypted secret storage,
 // masked API views, live provider swap, first-run seeding, single-port
@@ -206,6 +209,28 @@ describe('exec backend + lifecycle', () => {
     expect(loadSettings(dir).execBackend).toBe('devin');
     const bad = await put('/api/settings/exec-backend', { backend: 'nonsense' });
     expect(bad.statusCode).toBe(400);
+  });
+
+  it('devin credentials saved via Settings reach the live bridge — no restart', async () => {
+    // Production-wiring regression: every real bridge must share the
+    // ExecConfig updateDevin mutates — a per-bridge copy freezes boot
+    // credentials and silently keeps failing EXEC_BACKEND_UNAVAILABLE.
+    const db = openDatabase(dir);
+    const s = buildServices(db, dir, { baseUrl: null, apiKey: null, model: null });
+    try {
+      const seen: Array<string | null> = [];
+      vi.stubGlobal('fetch', vi.fn(async (_u: unknown, init?: RequestInit) => {
+        seen.push((init?.headers as Record<string, string> | undefined)?.Authorization ?? null);
+        return new Response(JSON.stringify({ status: 'running' }), { status: 200 });
+      }));
+      s.settings.updateDevin({ apiKey: 'dv-live-key', orgId: 'org-live-9' });
+      await s.bridges.get('devin')!.status(
+        { dispatchId: 'devin-x' } as unknown as ExecutionSession);
+      expect(seen[0]).toBe('Bearer dv-live-key');
+    } finally {
+      s.runner.stop();
+      db.close();
+    }
   });
 
   it('shutdown endpoint answers on loopback and invokes the hook', async () => {

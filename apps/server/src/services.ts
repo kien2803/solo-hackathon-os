@@ -118,7 +118,9 @@ export function buildServices(
   // poll, collect and stop on the backend stamped on the session row.
   const bridges = opts.bridges ?? new Map<string, ExecutionBridge>(
     (['demo', 'orca', 'devin', 'disabled'] as const)
-      .map(b => [b, resolveExecutionBridge({ ...execCfg, backend: b })]));
+      // Every real bridge holds THE SAME execCfg — a spread copy would
+      // freeze boot-time credentials and silently break Settings live-apply.
+      .map(b => [b, resolveExecutionBridge(execCfg, b)]));
   if (opts.bridge) {
     // Injected (test) bridge: reachable under its own name AND the
     // configured default, so delegate() routes to it either way.

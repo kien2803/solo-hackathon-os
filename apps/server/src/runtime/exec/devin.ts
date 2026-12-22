@@ -1,11 +1,19 @@
 // Devin API v3 adapter — verified against docs.devin.ai/api-reference/v3:
 //   POST   /v3/organizations/{org}/sessions            → {session_id, url, status}
-//   GET    /v3/organizations/{org}/sessions/{id}       → {status, acus_consumed, pull_requests[]}
+//   GET    /v3/organizations/{org}/sessions/{id}       → {status, status_detail, acus_consumed, pull_requests[]}
 //   GET    /v3/organizations/{org}/sessions/{id}/messages → {items[], end_cursor, has_next_page}
 //   POST   /v3/organizations/{org}/sessions/{id}/messages {message}
 //   DELETE /v3/organizations/{org}/sessions/{id}       → terminate (irreversible)
 //   GET    /v3/self                                  → credential check
-// Terminal statuses: 'exit' (completed), 'error', 'suspended'.
+// status enum: new | claimed | running | exit | error | suspended | resuming
+// status_detail (running): working | waiting_for_user | waiting_for_approval | finished
+// status_detail (suspended): inactivity | user_request | usage_limit_exceeded |
+//   out_of_credits | out_of_quota | no_quota_allocation | payment_declined |
+//   org_usage_limit_exceeded | user_usage_limit_exceeded |
+//   total_session_limit_exceeded | contract_expired | error
+// A COMPLETED task reports status 'running' + status_detail 'finished' —
+// 'exit' appears only once the session process ends. Reading `status`
+// alone would poll a finished session as 'running' forever.
 // Billing unit is the ACU — `acus_consumed` is an ACTUAL metric and is
 // recorded into the usage ledger as such. Credentials stay server-side
 // (SHOS_EXEC_DEVIN_*); starting a session requires explicit Founder
@@ -22,6 +30,7 @@ interface DevinSessionDoc {
   session_id?: string;
   url?: string;
   status?: string;
+  status_detail?: string | null;
   acus_consumed?: number;
   pull_requests?: Array<{ pr_url?: string; url?: string; repo_name?: string }>;
   title?: string;
@@ -33,8 +42,10 @@ interface DevinMessagesDoc {
   has_next_page?: boolean;
 }
 
-const TERMINAL_OK = /^exit$|^exited$|completed|finished/;
-const TERMINAL_BAD = /error|suspended|terminated|expired|failed/;
+// Exact-match status vocabularies — never substring-match (`finished`
+// would otherwise match 'unfinished').
+const STATUS_DONE = new Set(['exit', 'exited']);
+const STATUS_BAD = new Set(['error', 'suspended', 'terminated', 'expired', 'failed']);
 
 export class DevinBridge implements ExecutionBridge {
   name = 'devin';
@@ -139,8 +150,10 @@ export class DevinBridge implements ExecutionBridge {
       return 'unknown'; // transient lookup failure — keep last known state
     }
     const st = (doc.status ?? '').toLowerCase();
-    if (TERMINAL_OK.test(st)) return 'done';
-    if (TERMINAL_BAD.test(st)) return 'failed';
+    const detail = (doc.status_detail ?? '').toLowerCase();
+    // A finished task says 'running' + 'finished' — check detail first.
+    if (detail === 'finished' || STATUS_DONE.has(st)) return 'done';
+    if (STATUS_BAD.has(st)) return 'failed';
     return 'running';
   }
 
@@ -153,7 +166,9 @@ export class DevinBridge implements ExecutionBridge {
     const lines: string[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < 5; page++) {
-      const q = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+      // Verified pagination contract: the param is `after`, fed with the
+      // previous page's `end_cursor` (docs.devin.ai pagination).
+      const q = cursor ? `?after=${encodeURIComponent(cursor)}` : '';
       const msgs = await this.req<DevinMessagesDoc>(
         'GET', `${this.sessionPath(org, session.dispatchId)}/messages${q}`);
       for (const m of msgs.items ?? []) {

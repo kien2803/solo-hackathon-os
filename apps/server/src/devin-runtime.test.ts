@@ -24,6 +24,8 @@ class CapturingDevinBridge implements ExecutionBridge {
   done = false;
   failDispatch = false;
   acus: number | null = 2;
+  /** What stop() reports — 'abandoned' simulates an unconfirmed remote stop. */
+  stopResult: 'stopped' | 'abandoned' = 'stopped';
   lastDispatch: CapturedDispatch | null = null;
   async dispatch(input: CapturedDispatch) {
     this.lastDispatch = input;
@@ -34,7 +36,7 @@ class CapturingDevinBridge implements ExecutionBridge {
   async status() { return this.done ? 'done' as const : 'running' as const; }
   async collect() { return { output: '[devin] implemented + tests pass', diffSummary: 'pr/7' }; }
   async usage() { return { acus: this.acus }; }
-  async stop() { return 'stopped' as const; }
+  async stop() { return this.stopResult; }
 }
 
 const EXEC_DEVIN: ExecConfig = {
@@ -261,5 +263,132 @@ describe('devin run engine', () => {
     const evaluator = agents.find(a => a.agentId === 'evaluator')!;
     expect(evaluator.allocatedAcu).toBeNull();
     expect(evaluator.remainingAcu).toBeNull();
+  });
+
+  it('a project filter reports the project split — budget figures stay cross-project', async () => {
+    const p1 = await project();
+    const p2 = await project();
+    await repo(p1.id);
+    await repo(p2.id);
+    await call('POST', '/api/usage/policies', {
+      scope: 'agent', scopeId: 'builder', metric: 'acus', maxValue: 30,
+    });
+    // Spend 2 ACU in p1 — the agent's enforced budget is agent-scoped.
+    const t = await task(p1.id, 'builder');
+    const run = (await call('POST', `/api/tasks/${t.id}/run`, {
+      engine: 'devin', confirmed: true,
+    })).body as AgentRun;
+    bridge.done = true;
+    await waitForRun(app, run.id);
+    const agents = (await call('GET', `/api/usage/agents?project=${p2.id}`)).body as {
+      agentId: string; usedAcu: number; projectUsedAcu?: number;
+      remainingAcu: number | null;
+    }[];
+    const builder = agents.find(a => a.agentId === 'builder')!;
+    // Cross-project enforced figure (the budget guard's number)…
+    expect(builder.usedAcu).toBe(2);
+    expect(builder.remainingAcu).toBe(28);
+    // …with the project-only share alongside, never conflated.
+    expect(builder.projectUsedAcu).toBe(0);
+  });
+
+  it('a cancelled-but-unconfirmed session keeps polling until the remote settles', async () => {
+    const p = await project();
+    await repo(p.id);
+    const t = await task(p.id, 'builder');
+    const run = (await call('POST', `/api/tasks/${t.id}/run`, {
+      engine: 'devin', confirmed: true,
+    })).body as AgentRun;
+    // Let the dispatch land before cancelling.
+    await new Promise(r => setTimeout(r, 150));
+    const sessions = (await call('GET', `/api/projects/${p.id}/executions`))
+      .body as ExecutionSession[];
+    const sid = sessions[0].id;
+
+    // Stop is unconfirmed → honestly 'abandoned', session stays
+    // remote-pending, and spend-so-far is settled now.
+    bridge.stopResult = 'abandoned';
+    const cancelled = (await call('POST', `/api/executions/${sid}/cancel`))
+      .body as ExecutionSession;
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.stopOutcome).toBe('abandoned');
+    expect(cancelled.remotePending).toBe(true);
+    await waitForRun(app, run.id); // run ends failed on the cancelled session
+
+    // The remote keeps "running" — refresh leaves the flag set.
+    const still = (await call('GET', `/api/executions/${sid}`))
+      .body as ExecutionSession;
+    expect(still.remotePending).toBe(true);
+
+    // Remote reaches terminal later having consumed MORE ACU — a delta
+    // row corrects the earlier figure (append-only, never rewritten).
+    bridge.acus = 4;
+    bridge.done = true;
+    const settled = (await call('GET', `/api/executions/${sid}`))
+      .body as ExecutionSession;
+    expect(settled.remotePending).toBe(false);
+    const acus = (await usageRecords(p.id))
+      .filter(r => r.kind === 'devin_acu' && r.executionSessionId === sid);
+    expect(acus.reduce((n, r) => n + (r.units ?? 0), 0)).toBe(4);
+    expect(acus.every(r => r.metricSource === 'actual')).toBe(true);
+    // The audit trail records the remote settle.
+    const events = (await call('GET', `/api/projects/${p.id}/events`)).body as {
+      type: string;
+    }[];
+    expect(events.some(e => e.type === 'execution.remote_settled')).toBe(true);
+  });
+
+  it('ACU settles on the done transition — no leaked hold if collect never comes', async () => {
+    const p = await project();
+    await repo(p.id);
+    await call('POST', '/api/usage/policies', {
+      scope: 'project', scopeId: p.id, metric: 'acus', maxValue: 7,
+    });
+    const t = await task(p.id, 'builder');
+    // Drive the session via delegate() so no run auto-collects it.
+    const s = (await call('POST', `/api/tasks/${t.id}/delegate`, {
+      confirmed: true, backend: 'devin',
+    })).body as ExecutionSession;
+    // The 5-ACU cap is held: a second delegation under the same budget
+    // is refused while session 1 is in flight.
+    const t2 = await task(p.id, 'builder');
+    const blocked = await call('POST', `/api/tasks/${t2.id}/delegate`, {
+      confirmed: true, backend: 'devin',
+    });
+    expect(blocked.status).toBe(429);
+    // Remote finishes — a bare refresh must settle: actual ACU recorded
+    // and the hold released, BEFORE anyone collects the result.
+    bridge.done = true;
+    const done = (await call('GET', `/api/executions/${s.id}`))
+      .body as ExecutionSession;
+    expect(done.status).toBe('awaiting_collection');
+    const acus = (await usageRecords(p.id))
+      .filter(r => r.kind === 'devin_acu' && r.executionSessionId === s.id);
+    expect(acus).toHaveLength(1);
+    expect(acus[0].units).toBe(2);
+    expect(acus[0].metricSource).toBe('actual');
+    // Hold released at settle → the second delegation now fits
+    // (2 used + 5 requested ≤ 7).
+    const again = await call('POST', `/api/tasks/${t2.id}/delegate`, {
+      confirmed: true, backend: 'devin',
+    });
+    expect(again.status).toBe(201);
+  });
+
+  it('a poll error fails the run honestly — no stranded running run', async () => {
+    const p = await project();
+    await repo(p.id);
+    const t = await task(p.id, 'builder');
+    const run = (await call('POST', `/api/tasks/${t.id}/run`, {
+      engine: 'devin', confirmed: true,
+    })).body as AgentRun;
+    await new Promise(r => setTimeout(r, 150));
+    // The backend lookup starts throwing — the run must fail, not hang.
+    bridge.status = async () => { throw new Error('devin api exploded'); };
+    const finished = await waitForRun(app, run.id);
+    expect(finished.status).toBe('failed');
+    expect(finished.error).toContain('poll failed');
+    const after = (await call('GET', `/api/tasks/${t.id}`)).body as { status: string };
+    expect(after.status).toBe('failed');
   });
 });

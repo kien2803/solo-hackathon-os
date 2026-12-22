@@ -234,6 +234,13 @@ export interface ExecutionSession {
   verifyCommand: string;
   verifyStatus: '' | 'passed' | 'failed';
   verifyOutput: string;
+  /** What cancel() actually proved: 'stopped' = backend confirmed the
+   *  worker died; 'abandoned' = fenced only, remote may still be live. */
+  stopOutcome: '' | 'stopped' | 'abandoned';
+  /** True while a cancelled-but-unconfirmed session may still be running
+   *  in the backend (and accruing spend) — refresh() keeps polling it
+   *  until the backend reports a terminal state. */
+  remotePending: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -441,12 +448,18 @@ export interface AgentUsageSummary {
   /** ACU allocated by Founder policy (scope 'agent', metric 'acus').
    *  null = no agent-level budget set. */
   allocatedAcu: number | null;
-  /** Provider-confirmed ACU consumption (metric_source 'actual'). */
+  /** Provider-confirmed ACU consumption (metric_source 'actual') across
+   *  ALL projects — agent budgets are agent-scoped, so this is always the
+   *  cross-project figure the budget guard enforces. */
   usedAcu: number;
   /** In-flight reservations held against this agent's budget. */
   reservedAcu: number;
   /** allocated - used - reserved; null when unallocated. */
   remainingAcu: number | null;
+  /** When a project filter is applied: this project's share of the
+   *  agent's confirmed spend / holds — display detail, not enforcement. */
+  projectUsedAcu?: number;
+  projectReservedAcu?: number;
   activeSessions: number;
   tasks: { completed: number; failed: number; running: number };
 }

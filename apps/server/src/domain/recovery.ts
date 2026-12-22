@@ -62,13 +62,21 @@ export function reconcileOnBoot(db: DatabaseSync, events: EventLog): {
       { taskId: r.task_id, data: { runId: r.id, reason: 'server_restart' } });
   }
 
+  // Sessions needing post-restart reconciliation: still-active ones, plus
+  // cancelled-but-unconfirmed ones (remote_pending) whose remote worker
+  // may still be live — refresh() resumes polling either way.
   const pending = db.prepare(
-    `SELECT id, project_id, task_id FROM execution_sessions WHERE status IN (${ACTIVE})`,
-  ).all() as { id: string; project_id: string; task_id: string | null }[];
+    `SELECT id, project_id, task_id, status, remote_pending FROM execution_sessions
+     WHERE status IN (${ACTIVE}) OR remote_pending = 1`,
+  ).all() as { id: string; project_id: string; task_id: string | null;
+    status: string; remote_pending: number }[];
   for (const s of pending) {
     events.append(s.project_id, 'execution.restart_note', 'system',
-      `Server restarted while session ${s.id} was active — ` +
-      'backend status will be reconciled on next refresh',
+      s.remote_pending
+        ? `Server restarted while cancelled session ${s.id} still had an ` +
+          'unconfirmed remote stop — refresh() keeps polling until the backend settles'
+        : `Server restarted while session ${s.id} was active — ` +
+          'backend status will be reconciled on next refresh',
       { taskId: s.task_id, data: { sessionId: s.id } });
   }
 

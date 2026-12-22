@@ -572,6 +572,30 @@ To use a real LLM: set `SHOS_LLM_BASE_URL` (e.g. `https://api.openai.com/v1`),
 - `node:sqlite` is loaded via `createRequire` in `db/database.ts` (Vite 5
   can't resolve it directly).
 
+## Review — 2026-12-22
+
+Full re-review after the founder-UX passes + `.env` loader. Verified
+164/164 tests, typecheck + build clean. No blockers. Minor findings:
+
+1. `driveSession`/`prepare` error paths can strand a `running` run +
+   `in_progress` task until next-boot reconcile (collect/refresh throw →
+   only logged). Self-heals via `resumeDetached` — a try/catch →
+   `finalize('failed')` would close the gap immediately.
+2. `checkDevinSpend` throws when `remaining < requested cap` — the
+   documented "clamp to headroom" only applies to uncapped requests.
+   Refuse-early is defensible (partial-cap sessions waste spend); doc
+   and behavior disagree.
+3. Devin `TERMINAL_OK`/`TERMINAL_BAD` regexes are unanchored
+   (`finished`/`completed` substring-match — `"unfinished"` reads as done).
+4. Cosmetic: `.env` loader dead `startsWith('#')` check + no inline
+   comments; `writeFile('')`/dir → 500 not 400; expired reservation rows
+   accumulate; SSRF guard has a resolve-then-fetch DNS-rebinding window
+   (acceptable for localhost tool).
+
+Founder env now has real `SHOS_LLM_*` + `SHOS_EXEC_DEVIN_*` credentials
+(repo-root `.env`, gitignored). Backend still defaults to `demo` —
+remaining gate is the founder-side Devin setup below.
+
 ## Open questions for Human Lead
 
 - `docs/decisions.md` — 11 decisions pending sign-off (workspaces layout,
@@ -660,3 +684,62 @@ Verified: `npm run typecheck` clean, `npm test` 164/164, `npm run build` clean.
 
 Open follow-ups: agent-usage low-credit threshold is hardcoded at 20%;
 Studio task view could get the same tab treatment; i18n remains English-only.
+
+## Hardening pass — Devin contract, ACU lifecycle, isolation (2026-12-22)
+
+Real Devin v3 contract verified against docs.devin.ai/api-reference/v3 —
+two contract bugs fixed, plus the billing/cancel lifecycle gaps from the
+review:
+
+- **`DevinBridge.status()` honors `status_detail`** — a finished Devin
+  task reports `status:"running"` + `status_detail:"finished"`; reading
+  `status` alone polled a finished session as running forever. Terminal
+  sets are now exact-matched (`exit`/`suspended`/`error`…), no substring
+  regexes.
+- **Message pagination uses `after=<end_cursor>`** — the old `cursor=`
+  param was ignored, so page 2+ silently refetched page 1.
+- **Atomic delta settle (`settleAcu`)** — one transaction: sum of prior
+  actual rows → append-only delta correction + reservation release.
+  Idempotent under concurrent refresh/collect, re-settleable when the
+  reported total later grows. ACU now settles on the remote `done`/`failed`
+  transition (no more held budget waiting for a human collect); collect
+  re-settles any growth.
+- **Cancelled-but-unconfirmed sessions stay watched** — `stop()` →
+  'abandoned' records `stopOutcome` + `remote_pending` (migration v16):
+  refresh keeps polling, re-settles the delta and emits
+  `execution.remote_settled` when the remote reaches terminal; the budget
+  guard still counts them against `devin_sessions` concurrency; boot
+  recovery resumes watching. Studio shows a "remote may still be running"
+  badge.
+- **Budget upsert** — `setPolicy` upserts on (scope, scope_id, metric):
+  re-setting a budget updates in place (200), never stacks a second row.
+- **One ACU account view** — `usage.acuAccount(agentId)` is the single
+  definition shared by the budget guard, `/api/usage/agents`, the team
+  reporter and run settle notes: agent budgets are agent-scoped
+  cross-project. `?project=` on the agents endpoint reports the project
+  split as `projectUsedAcu`/`projectReservedAcu` without shrinking the
+  enforced figures.
+- **Skill/tool isolation enforced at execution** — `executeTool` refuses
+  calls outside the run's resolved (offered) set with `TOOL_NOT_GRANTED`;
+  skills narrow capabilities, never widen them. A hallucinated call to a
+  capability-held-but-unoffered tool can no longer execute.
+- **No stranded runs** — `driveSession` poll/collect errors and
+  `prepare()` throws after `runs.start` now route through the honest
+  failed path instead of leaving `running` runs + `in_progress` tasks
+  until the next restart.
+- **Cancel races closed** — refresh re-checks status before patching
+  (a poll can no longer resurrect a cancelled session); collect re-checks
+  inside its transaction. `settleAcu` tolerates bridges without `usage()`
+  (unavailable marker, not a 500).
+
+Verified: `npm test` 175/175 (21 shared + 150 server + 4 web),
+`npm run typecheck` clean, `npm run build` clean. New coverage:
+`devin-contract.test.ts` (status_detail + pagination contract, mocked
+fetch), settle-on-done / abandoned-resettle / poll-error / project-split
+(`devin-runtime.test.ts`), policy upsert + remote-pending slot
+(`usage.test.ts`), TOOL_NOT_GRANTED (`engine.test.ts`).
+
+Remaining known items (unchanged): `checkDevinSpend` refuses when
+headroom < requested cap (documented clamp only applies uncapped —
+refuse-early is defensible); `.env` loader inline comments; expired
+reservation rows accumulate; SSRF DNS-rebinding window.

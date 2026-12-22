@@ -21,6 +21,12 @@ interface ToolContext {
   taskId: string;
   agent: Agent;
   onArtifactWritten: () => void;
+  /** The run's resolved (skill-offered) tool names — the execution-time
+   *  allowlist. A tool_call outside it is refused even when the agent's
+   *  capabilities would allow the tool: skills NARROW capabilities, so a
+   *  hallucinated call must not widen what the run was granted. When
+   *  unset, capability checking alone applies. */
+  allowedTools?: ReadonlySet<string>;
 }
 
 interface ToolSpec {
@@ -289,6 +295,12 @@ export function toolDefinitionsByName(names: string[]): ToolDefinition[] {
 export async function executeTool(ctx: ToolContext, name: string, args: Record<string, unknown>): Promise<ToolResult> {
   const spec = TOOLS.find(t => t.def.name === name);
   if (!spec) return { ok: false, error: `unknown tool '${name}'` };
+  if (ctx.allowedTools && !ctx.allowedTools.has(name)) {
+    return {
+      ok: false,
+      error: `TOOL_NOT_GRANTED: '${name}' is not in agent '${ctx.agent.id}'s resolved skill set — skills narrow capabilities, never widen them`,
+    };
+  }
   if (!ctx.agent.capabilities.includes(spec.requiredCapability)) {
     return {
       ok: false,

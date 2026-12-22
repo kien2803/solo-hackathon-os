@@ -80,17 +80,20 @@ function gatherFacts(s: {
     if (held.units) {
       lines.push(`Devin ACU reserved by in-flight sessions: ${held.units}`);
     }
-    const acuPolicies = s.usage.listPolicies()
-      .filter(p => p.scope === 'agent' && p.metric === 'acus');
     for (const a of agents) {
-      const used = s.usage.sum({ projectId, agentId: a.id, kind: 'devin_acu' }).units;
-      const alloc = acuPolicies.filter(p => p.scopeId === a.id)
-        .reduce((n, p) => n + p.maxValue, 0);
-      const resv = s.usage.reservedSum({ projectId, agentId: a.id, kind: 'devin_acu' }).units;
-      if (used || resv || alloc) {
-        lines.push(`Agent ${a.id} ACU: used ${used}` +
-          (resv ? `, reserved ${resv}` : '') +
-          (alloc ? `, budget ${alloc} (remaining ${alloc - used - resv})` : ' (no budget set)'));
+      // Budget figures come from the canonical account view — agent
+      // budgets are agent-scoped (cross-project), matching what the
+      // budget guard actually enforces. This project's share is shown
+      // as context only.
+      const account = s.usage.acuAccount(a.id);
+      const usedHere = s.usage.sum({ projectId, agentId: a.id, kind: 'devin_acu' }).units;
+      if (account.used || account.held || account.allocated != null) {
+        lines.push(`Agent ${a.id} ACU: used ${account.used}` +
+          (account.held ? `, reserved ${account.held}` : '') +
+          (account.allocated != null
+            ? `, budget ${account.allocated} (remaining ${account.remaining})`
+            : ' (no budget set)') +
+          (usedHere !== account.used ? ` — of which ${usedHere} in this project` : ''));
       }
     }
   }

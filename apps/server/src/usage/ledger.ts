@@ -271,7 +271,27 @@ export class UsageLedger {
       .map((row) => mapPolicy(row as Record<string, unknown>));
   }
 
-  setPolicy(input: Omit<BudgetPolicy, 'id' | 'createdAt'>): BudgetPolicy {
+  /**
+   * Upsert on (scope, scope_id, metric): re-setting a budget replaces the
+   * limit — two rows for the same scope+metric would stack into a
+   * nonsense combined limit ("raise the budget" must not secretly double
+   * it). The audit trail lives in `budget.policy_set` events.
+   */
+  setPolicy(input: Omit<BudgetPolicy, 'id' | 'createdAt'>): { policy: BudgetPolicy; created: boolean } {
+    const existing = this.db
+      .prepare(
+        'SELECT id FROM budget_policies WHERE scope = ? AND scope_id = ? AND metric = ?',
+      )
+      .get(input.scope, input.scopeId, input.metric) as { id: string } | undefined;
+    if (existing) {
+      this.db
+        .prepare('UPDATE budget_policies SET max_value = ? WHERE id = ?')
+        .run(input.maxValue, existing.id);
+      const row = this.db
+        .prepare('SELECT * FROM budget_policies WHERE id = ?')
+        .get(existing.id) as Record<string, unknown>;
+      return { policy: mapPolicy(row), created: false };
+    }
     const id = randomUUID();
     const createdAt = new Date().toISOString();
     this.db
@@ -279,7 +299,32 @@ export class UsageLedger {
         'INSERT INTO budget_policies (id, scope, scope_id, metric, max_value, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       )
       .run(id, input.scope, input.scopeId, input.metric, input.maxValue, createdAt);
-    return { id, ...input, createdAt };
+    return { policy: { id, ...input, createdAt }, created: true };
+  }
+
+  /**
+   * The canonical per-agent ACU account — ONE definition shared by the
+   * budget guard, usage endpoints, the team reporter and run settle
+   * notes so every surface agrees:
+   *   allocated — sum of the agent's 'agent'-scope ACU policies (null = none)
+   *   used      — provider-confirmed devin_acu units, cross-project
+   *               (an agent budget governs the agent, not the project)
+   *   held      — live reservations held against that budget
+   *   remaining — allocated - used - held (null when unallocated)
+   */
+  acuAccount(agentId: string): {
+    allocated: number | null; used: number; held: number; remaining: number | null;
+  } {
+    const allocatedTotal = this.listPolicies()
+      .filter((p) => p.scope === 'agent' && p.scopeId === agentId && p.metric === 'acus')
+      .reduce((n, p) => n + p.maxValue, 0);
+    const used = this.sum({ agentId, kind: 'devin_acu' }).units;
+    const held = this.reservedSum({ agentId, kind: 'devin_acu' }).units;
+    const allocated = allocatedTotal > 0 ? allocatedTotal : null;
+    return {
+      allocated, used, held,
+      remaining: allocated != null ? allocated - used - held : null,
+    };
   }
 
   deletePolicy(id: string): boolean {

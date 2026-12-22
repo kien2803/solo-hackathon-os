@@ -253,6 +253,33 @@ export class AgentRunner {
       demo: engine === 'llm' ? this.provider.isDemo : engine === 'demo',
       engine,
     });
+    try {
+      return await this.prepareResolved(task, agent, run, engine);
+    } catch (e) {
+      // The run row exists — anything failing below (skill resolution,
+      // context build) must not leave it 'running' forever.
+      try {
+        s.runs.finish(run.id, {
+          status: 'failed', iterations: 0, artifactsWritten: 0,
+          error: `run preparation failed: ${(e as Error).message}`,
+        });
+        if (s.tasks.get(taskId).status === 'in_progress') {
+          s.tasks.transition(taskId, 'failed', 'system',
+            `run preparation failed: ${(e as Error).message}`);
+        }
+      } catch { /* best effort — the thrown error still surfaces */ }
+      throw e;
+    }
+  }
+
+  /** Everything after the run record exists — separated so prepare() can
+   *  fail the run honestly when any step throws. */
+  private async prepareResolved(
+    task: AgentTask, agent: Agent, run: AgentRun, engine: string,
+  ): Promise<PreparedRun> {
+    const s = this.services;
+    const taskId = task.id;
+    const agentId = agent.id;
     // Skill resolution (Phase 1): the run's prompt and tool list come from
     // the agent's assigned skill packs — effective tools = suggested ∩
     // capabilities. Resolver warnings are recorded, never silently granted.
@@ -358,6 +385,10 @@ export class AgentRunner {
             {
               services: s, projectId: task.projectId, taskId: task.id, agent,
               onArtifactWritten: () => artifactsWritten++,
+              // Skill/tool isolation: only the resolved (offered) names may
+              // run — a hallucinated call can't widen into capability-held
+              // but unoffered tools.
+              allowedTools: new Set(prepared.tools.map(t => t.name)),
             },
             call.name, call.arguments,
           );
@@ -438,24 +469,34 @@ export class AgentRunner {
     let status: AgentRun['status'] = 'completed';
     let summary = ''; let error = ''; let artifactsWritten = 0;
     let session = s.executions.get(sessionId);
-    while (session.status === 'dispatched' || session.status === 'running') {
-      if (Date.now() > deadline) {
-        status = 'timeout';
-        error = `backend session did not settle inside the run timeout — ` +
-          `the session itself is still '${session.status}' and can be collected manually`;
-        step('error', { reason: 'session_timeout', sessionId });
-        break;
+    // Polling/collecting must fail honestly: a thrown refresh() or
+    // collect() ends the run through the same gate as a clean finish —
+    // never leaves 'running' rows stranded until the next restart.
+    try {
+      while (session.status === 'dispatched' || session.status === 'running') {
+        if (Date.now() > deadline) {
+          status = 'timeout';
+          error = `backend session did not settle inside the run timeout — ` +
+            `the session itself is still '${session.status}' and can be collected manually`;
+          step('error', { reason: 'session_timeout', sessionId });
+          break;
+        }
+        await new Promise(r => setTimeout(r, pollMs));
+        session = await s.executions.refresh(sessionId);
       }
-      await new Promise(r => setTimeout(r, pollMs));
-      session = await s.executions.refresh(sessionId);
+      if (session.status === 'awaiting_collection') {
+        step('tool_call', { tool: 'execution.collect', sessionId });
+        session = await s.executions.collect(sessionId, 'system');
+        artifactsWritten = s.artifacts.list(task.projectId)
+          .some(a => a.path === `implementation/exec/${sessionId}.md`) ? 1 : 0;
+      }
+    } catch (e) {
+      status = 'failed';
+      error = `backend poll failed: ${(e as Error).message} — ` +
+        `the session itself is '${session.status}' and can be retried manually`;
+      step('error', { reason: 'session_poll_error', sessionId, message: (e as Error).message });
     }
-    if (session.status === 'awaiting_collection') {
-      step('tool_call', { tool: 'execution.collect', sessionId });
-      session = await s.executions.collect(sessionId, 'system');
-      artifactsWritten = s.artifacts.list(task.projectId)
-        .some(a => a.path === `implementation/exec/${sessionId}.md`) ? 1 : 0;
-    }
-    if (status !== 'timeout') {
+    if (status !== 'timeout' && status !== 'failed') {
       if (session.status === 'completed') {
         summary = session.resultSummary.slice(0, 2_000)
           || `${prepared.engine} session ${sessionId} completed`;
@@ -504,13 +545,11 @@ export class AgentRunner {
             ? s.usage?.sum({ executionSessionId: run.executionSessionId, kind: 'devin_acu' })
             : null;
           const sessionAcu = acuRows && acuRows.count > 0 ? acuRows.units : null;
-          const allocated = s.usage?.listPolicies()
-            .filter(p => p.scope === 'agent' && p.scopeId === agent.id && p.metric === 'acus')
-            .reduce((n, p) => n + p.maxValue, 0) ?? 0;
-          const remaining = allocated > 0
-            ? allocated - (s.usage?.sum({ agentId: agent.id, kind: 'devin_acu' }).units ?? 0)
-              - (s.usage?.reservedSum({ agentId: agent.id, kind: 'devin_acu' }).units ?? 0)
-            : null;
+          // The canonical account view — same numbers the budget guard
+          // enforces (cross-project used/held against the agent budget).
+          const account = s.usage?.acuAccount(agent.id);
+          const allocated = account?.allocated ?? 0;
+          const remaining = account?.remaining ?? null;
           const acuNote = sessionAcu != null
             ? ` Devin confirmed ${sessionAcu} ACU used` +
               (remaining != null ? ` — ${remaining} ACU left in this agent's budget.` : '.')

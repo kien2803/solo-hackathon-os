@@ -116,6 +116,8 @@ export default function StudioPage() {
             <p className="page-sub">
               <span className={`badge ${session.status}`}>{sessionStatusLabel(session.status)}</span>{' '}
               <span className="badge">{engineLabel(session.backend)}</span>{' '}
+              {session.remotePending &&
+                <span className="badge failed">remote may still be running</span>}{' '}
               <span className="mono">{session.dispatchId ?? 'no dispatch id'}</span>{' '}
               {session.runId?.startsWith('http') &&
                 <a href={session.runId} target="_blank" rel="noreferrer">open in Devin ↗</a>}

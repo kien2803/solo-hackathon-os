@@ -47,14 +47,16 @@ export function registerUsageRoutes(app: FastifyInstance, s: Services): void {
   }, async (req, reply) => {
     const b = req.body as { scope: BudgetPolicy['scope']; scopeId?: string;
       metric: BudgetPolicy['metric']; maxValue: number };
-    const policy = s.usage.setPolicy({
+    const { policy, created } = s.usage.setPolicy({
       scope: b.scope, scopeId: b.scopeId ?? '', metric: b.metric, maxValue: b.maxValue,
     });
-    // Phase 10: budget changes gate real spend — auditable.
+    // Phase 10: budget changes gate real spend — auditable. Re-setting an
+    // existing (scope, scopeId, metric) budget UPDATES it — never stacks
+    // a second row.
     s.events.append(b.scopeId ?? '', 'budget.policy_set', 'human',
-      `Budget policy ${policy.id}: ${b.scope}${b.scopeId ? ` '${b.scopeId}'` : ''} ${b.metric} ≤ ${b.maxValue}`,
-      { data: { policyId: policy.id } });
-    reply.code(201);
+      `Budget policy ${policy.id}: ${b.scope}${b.scopeId ? ` '${b.scopeId}'` : ''} ${b.metric} ≤ ${b.maxValue}${created ? '' : ' (updated)'}`,
+      { data: { policyId: policy.id, updated: !created } });
+    reply.code(created ? 201 : 200);
     return policy;
   });
 
@@ -64,24 +66,17 @@ export function registerUsageRoutes(app: FastifyInstance, s: Services): void {
   // Devin account's real quota, which the API does not expose.
   app.get('/api/usage/agents', async req => {
     const projectId = (req as { query?: Record<string, string> }).query?.project;
-    const acuPolicies = s.usage.listPolicies()
-      .filter(p => p.scope === 'agent' && p.metric === 'acus');
     return s.agents.list().map((a): AgentUsageSummary => {
-      const allocated = acuPolicies
-        .filter(p => p.scopeId === a.id)
-        .reduce((n, p) => n + p.maxValue, 0);
-      const used = s.usage.sum({
-        agentId: a.id, kind: 'devin_acu',
-        ...(projectId ? { projectId } : {}),
-      });
-      const held = s.usage.reservedSum({
-        agentId: a.id, kind: 'devin_acu',
-        ...(projectId ? { projectId } : {}),
-      });
+      // Budget figures always come from the canonical account view —
+      // agent-scoped, cross-project, identical to what checkDevinSpend
+      // enforces. A ?project= filter scopes only the display split and
+      // the session/task counts; it must NOT shrink the enforced numbers.
+      const account = s.usage.acuAccount(a.id);
       const activeSessions = (s.db.prepare(
         `SELECT COUNT(*) AS n FROM execution_sessions
          WHERE agent_id = ? AND backend = 'devin'
-           AND status IN ('dispatched','running','awaiting_collection')
+           AND (status IN ('dispatched','running','awaiting_collection')
+             OR remote_pending = 1)
            ${projectId ? 'AND project_id = ?' : ''}`,
       ).get(...(projectId ? [a.id, projectId] : [a.id])) as { n: number }).n;
       const taskStats = s.db.prepare(
@@ -93,9 +88,17 @@ export function registerUsageRoutes(app: FastifyInstance, s: Services): void {
       const count = (st: string) => taskStats.find(t => t.status === st)?.n ?? 0;
       return {
         agentId: a.id, agentName: a.name,
-        allocatedAcu: allocated > 0 ? allocated : null,
-        usedAcu: used.units, reservedAcu: held.units,
-        remainingAcu: allocated > 0 ? allocated - used.units - held.units : null,
+        allocatedAcu: account.allocated,
+        usedAcu: account.used, reservedAcu: account.held,
+        remainingAcu: account.remaining,
+        ...(projectId ? {
+          projectUsedAcu: s.usage.sum({
+            projectId, agentId: a.id, kind: 'devin_acu',
+          }).units,
+          projectReservedAcu: s.usage.reservedSum({
+            projectId, agentId: a.id, kind: 'devin_acu',
+          }).units,
+        } : {}),
         activeSessions,
         tasks: {
           completed: count('completed'),

@@ -22,6 +22,7 @@ interface SessionRow {
   repo_id: string | null;
   result_summary: string; diff_summary: string;
   verify_command: string; verify_status: string; verify_output: string;
+  stop_outcome: string; remote_pending: number;
   created_at: string; updated_at: string;
 }
 
@@ -35,6 +36,8 @@ function toSession(r: SessionRow): ExecutionSession {
     verifyCommand: r.verify_command,
     verifyStatus: r.verify_status as ExecutionSession['verifyStatus'],
     verifyOutput: r.verify_output,
+    stopOutcome: r.stop_outcome as ExecutionSession['stopOutcome'],
+    remotePending: r.remote_pending === 1,
     createdAt: r.created_at, updatedAt: r.updated_at,
   };
 }
@@ -253,6 +256,7 @@ export class ExecutionService {
       runId: null, worktreeId: null, repoId: repo?.id ?? null,
       resultSummary: '', diffSummary: '',
       verifyCommand: '', verifyStatus: '', verifyOutput: '',
+      stopOutcome: '', remotePending: false,
       createdAt: t, updatedAt: t,
     });
     this.events.append(input.projectId, 'execution.delegated', actor,
@@ -318,6 +322,22 @@ export class ExecutionService {
   /** Ask the backend for a fresh status; returns the updated session. */
   async refresh(id: string): Promise<ExecutionSession> {
     const s = this.get(id);
+    // A cancelled session is normally terminal for us — EXCEPT when its
+    // stop was never confirmed (stopOutcome 'abandoned'): the remote
+    // worker may still be live and accruing spend, so keep polling until
+    // the backend itself reports a terminal state, then settle finally.
+    if (s.status === 'cancelled') {
+      if (!s.remotePending) return s;
+      const next = await this.bridgeFor(s).status(s);
+      if (next === 'done' || next === 'failed') {
+        await this.settleAcu(s); // spend may have grown since cancel()
+        this.patch(id, { remotePending: false });
+        this.events.append(s.projectId, 'execution.remote_settled', 'system',
+          `Cancelled session ${id} has now ended remotely — final usage settled`,
+          { taskId: s.taskId, data: { sessionId: id } });
+      }
+      return this.get(id);
+    }
     if (!ACTIVE.includes(s.status)) return s;
     const next = await this.bridgeFor(s).status(s);
     if (next === 'unknown') return s;
@@ -326,18 +346,25 @@ export class ExecutionService {
       : next === 'failed' ? 'failed'
       : next === 'running' ? 'running' : s.status;
     if (mapped !== s.status) {
+      // The async bridge call left a window — cancel() may have landed.
+      // Re-check before writing so a poll never resurrects a cancelled
+      // session back to 'awaiting_collection'.
+      if (this.get(id).status !== s.status) return this.get(id);
       this.patch(id, { status: mapped });
       if (mapped === 'awaiting_collection') {
         this.events.append(s.projectId, 'execution.result_ready', 'system',
           `Execution session ${id} finished — result ready to collect`,
           { taskId: s.taskId, data: { sessionId: id } });
+        // 'done' is terminal remotely — acus_consumed is final now, so
+        // settle here rather than leaking the hold until a human collects.
+        await this.settleAcu(s);
       } else if (mapped === 'failed') {
         this.events.append(s.projectId, 'execution.failed', 'system',
           `Execution session ${id} reported failure`,
           { taskId: s.taskId, data: { sessionId: id } });
         // A failed Devin session still consumed ACUs — settle the ledger
         // now, or the spend would never be recorded.
-        await this.recordProviderUsage(s);
+        await this.settleAcu(s);
       }
     }
     return this.get(id);
@@ -362,7 +389,7 @@ export class ExecutionService {
 
     const bridge = this.bridgeFor(s);
     const { output, diffSummary } = await bridge.collect(s);
-    await this.recordProviderUsage(s);
+    await this.settleAcu(s);
     const demoLabel = bridge.isDemo
       ? '> ⚠️ DEMO EXECUTION — simulated by the demo backend, not a real coding agent.\n\n'
       : '';
@@ -382,6 +409,12 @@ export class ExecutionService {
     // an existing result artifact is reused, never duplicated.
     this.db.exec('BEGIN');
     try {
+      // The async bridge.collect() above left a window — a cancel() may
+      // have landed. Re-check inside the transaction before writing.
+      if (this.get(id).status !== 'awaiting_collection') {
+        throw new DomainError('EXEC_STATE',
+          `session state changed to '${this.get(id).status}' during collection`, 409);
+      }
       let artifact = this.artifacts.list(s.projectId)
         .find(a => a.path === RESULT_PATH(s.id));
       if (!artifact) {
@@ -467,46 +500,82 @@ export class ExecutionService {
     if (!ACTIVE.includes(s.status)) {
       throw new DomainError('EXEC_STATE', `session is already ${s.status}`, 409);
     }
-    // Honest termination: 'stopped' = Orca confirmed the supervised
-    // terminal died; 'abandoned' = fenced only — the process may still be
-    // running. Never report an unconfirmed stop as confirmed.
+    // Honest termination: 'stopped' = the backend confirmed the worker
+    // died; 'abandoned' = fenced only — the remote may still be running
+    // and accruing spend. Never report an unconfirmed stop as confirmed;
+    // an abandoned session stays remote-pending until the backend itself
+    // reaches a terminal state (refresh() re-settles any extra spend).
     const outcome = await this.bridgeFor(s).stop(s);
-    await this.recordProviderUsage(s);
-    this.patch(id, { status: 'cancelled' });
-    const confirmed = outcome === 'stopped';
+    await this.settleAcu(s);
+    this.patch(id, {
+      status: 'cancelled',
+      stopOutcome: outcome,
+      remotePending: outcome === 'abandoned',
+    });
     this.events.append(s.projectId, 'execution.cancelled', actor,
-      confirmed
+      outcome === 'stopped'
         ? `Execution session ${id} cancelled — worker stopped`
-        : `Execution session ${id} cancelled — worker abandoned (stop unconfirmed, process may still be running)`,
+        : `Execution session ${id} cancelled — worker abandoned (stop unconfirmed; ` +
+          `remote kept under watch — usage will settle again when it actually ends)`,
       { taskId: s.taskId, data: { sessionId: id, stopOutcome: outcome } });
     return this.get(id);
   }
 
   /**
-   * Record provider-reported consumption when a session settles. ACU is
-   * an ACTUAL metric only when Devin reports a number — if the read fails
-   * we record 'unavailable' rather than fabricating a figure.
+   * Record provider-reported consumption for a session — atomic,
+   * idempotent and re-settleable:
+   * - The recorded-vs-reported delta check and the reservation release
+   *   run inside ONE transaction, so two concurrent settles (e.g. a
+   *   run-driver refresh racing a manual collect) can never double-count
+   *   and the held→used hand-off has no unaccounted window.
+   * - The ledger is append-only: when the reported total later grows
+   *   (an abandoned session that kept running) a DELTA row corrects it —
+   *   rows are never updated or deleted.
+   * - ACU is 'actual' only when Devin reports a number; otherwise a
+   *   single 'unavailable' marker is recorded — never a fabricated figure.
    */
-  private async recordProviderUsage(s: ExecutionSession): Promise<void> {
-    if (!this.usage) return;
-    this.usage.releaseForSession(s.id);
-    if (s.backend !== 'devin') return;
-    // Phase 9: settle-once — a session that already has a devin_acu row
-    // must never get a second one (crash between settle and collect commit
-    // would otherwise double-count ACU spend on retry).
-    const already = this.db.prepare(
-      `SELECT 1 AS x FROM usage_records
-       WHERE execution_session_id = ? AND kind = 'devin_acu' LIMIT 1`,
-    ).get(s.id);
-    if (already) return;
-    const { acus } = await (this.bridgeFor(s) as DevinBridge).usage(s);
-    this.usage.record({
-      projectId: s.projectId, agentId: s.agentId, taskId: s.taskId,
-      executionSessionId: s.id,
-      provider: 'devin', kind: 'devin_acu',
-      units: acus,
-      metricSource: acus != null ? 'actual' : 'unavailable',
-    });
+  private async settleAcu(s: ExecutionSession): Promise<void> {
+    if (!this.usage || s.backend !== 'devin') return;
+    // A bridge that can't report consumption yields the 'unavailable'
+    // marker — settling must never fail a refresh on a bridge gap.
+    const bridge = this.bridgeFor(s) as DevinBridge;
+    const { acus } = typeof bridge.usage === 'function'
+      ? await bridge.usage(s)
+      : { acus: null };
+    this.db.exec('BEGIN');
+    try {
+      const prior = this.db.prepare(
+        `SELECT COUNT(*) AS n,
+           COALESCE(SUM(CASE WHEN metric_source = 'actual' THEN units END), 0) AS actualUnits
+         FROM usage_records
+         WHERE execution_session_id = ? AND kind = 'devin_acu'`,
+      ).get(s.id) as { n: number; actualUnits: number };
+      if (acus == null) {
+        if (prior.n === 0) {
+          this.usage.record({
+            projectId: s.projectId, agentId: s.agentId, taskId: s.taskId,
+            executionSessionId: s.id,
+            provider: 'devin', kind: 'devin_acu',
+            units: null, metricSource: 'unavailable',
+          });
+        }
+      } else {
+        const delta = acus - prior.actualUnits;
+        if (delta !== 0) {
+          this.usage.record({
+            projectId: s.projectId, agentId: s.agentId, taskId: s.taskId,
+            executionSessionId: s.id,
+            provider: 'devin', kind: 'devin_acu',
+            units: delta, metricSource: 'actual',
+          });
+        }
+      }
+      this.usage.releaseForSession(s.id);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
   }
 
   private safeTaskTitle(taskId: string): string {
@@ -517,29 +586,34 @@ export class ExecutionService {
     this.db.prepare(`
       INSERT INTO execution_sessions (id, project_id, task_id, agent_id, backend, status,
         instructions, worktree, dispatch_id, run_id, worktree_id, repo_id, result_summary, diff_summary,
-        verify_command, verify_status, verify_output, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        verify_command, verify_status, verify_output, stop_outcome, remote_pending,
+        created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(s.id, s.projectId, s.taskId, s.agentId, s.backend, s.status,
       s.instructions, s.worktree, s.dispatchId, s.runId, s.worktreeId, s.repoId,
       s.resultSummary, s.diffSummary,
-      s.verifyCommand, s.verifyStatus, s.verifyOutput, s.createdAt, s.updatedAt);
+      s.verifyCommand, s.verifyStatus, s.verifyOutput, s.stopOutcome,
+      s.remotePending ? 1 : 0, s.createdAt, s.updatedAt);
   }
 
   private patch(id: string, p: Partial<Pick<ExecutionSession,
     'status' | 'worktree' | 'dispatchId' | 'runId' | 'worktreeId' | 'repoId' |
     'resultSummary' | 'diffSummary' |
-    'verifyCommand' | 'verifyStatus' | 'verifyOutput'>>): void {
+    'verifyCommand' | 'verifyStatus' | 'verifyOutput' |
+    'stopOutcome' | 'remotePending'>>): void {
     const cur = this.get(id);
     const next = { ...cur, ...p, updatedAt: now() };
     this.db.prepare(`
       UPDATE execution_sessions SET status = ?, worktree = ?, dispatch_id = ?,
         run_id = ?, worktree_id = ?, repo_id = ?,
         result_summary = ?, diff_summary = ?, verify_command = ?,
-        verify_status = ?, verify_output = ?, updated_at = ?
+        verify_status = ?, verify_output = ?, stop_outcome = ?, remote_pending = ?,
+        updated_at = ?
       WHERE id = ?
     `).run(next.status, next.worktree, next.dispatchId, next.runId, next.worktreeId, next.repoId,
       next.resultSummary, next.diffSummary, next.verifyCommand,
-      next.verifyStatus, next.verifyOutput,
+      next.verifyStatus, next.verifyOutput, next.stopOutcome,
+      next.remotePending ? 1 : 0,
       next.updatedAt, id);
   }
 }

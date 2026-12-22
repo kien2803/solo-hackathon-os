@@ -1,10 +1,11 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../app.js';
 import { waitForRun } from '../test-utils.js';
 import type { FastifyInstance } from 'fastify';
+import type { LLMProvider, LLMResponse } from './providers/types.js';
 
 let dir: string;
 let app: FastifyInstance;
@@ -99,6 +100,56 @@ describe('POST /api/tasks/:id/run', () => {
     expect(run.summary).toContain('Blocked');
     const t2 = (await call('GET', `/api/tasks/${task.id}`)).body;
     expect(t2.status).toBe('in_progress'); // no artifact → no review push
+  });
+
+  it('refuses a tool_call outside the resolved skill set — skills narrow, never widen', async () => {
+    // A builder pack that suggests ONLY artifact.write — the agent keeps
+    // workspace.read capability, but the run's offered set excludes
+    // workspace.read_file. A hallucinated call to it must be refused at
+    // execution time, not just absent from the offered list.
+    await app.close();
+    dir = mkdtempSync(join(tmpdir(), 'shos-isol-'));
+    const skillsDir = join(dir, 'skills');
+    mkdirSync(join(skillsDir, 'agents', 'builder'), { recursive: true });
+    writeFileSync(join(skillsDir, 'agents', 'builder', 'manifest.json'), JSON.stringify({
+      skillId: 'builder', version: '1.0.0', kind: 'agent',
+      description: 'minimal builder pack for the isolation test',
+      suggestedTools: ['artifact.write'],
+      requiredCapabilities: ['artifact.write'],
+    }));
+    writeFileSync(join(skillsDir, 'agents', 'builder', 'instructions.md'),
+      'You are the builder.');
+
+    // A scripted provider: first turn hallucinates workspace.read_file
+    // (capability-held but NOT offered), then returns a final answer.
+    let calls = 0;
+    const rogue: LLMProvider = {
+      name: 'rogue', isDemo: false, model: 'rogue-1',
+      async generate(): Promise<LLMResponse> {
+        calls++;
+        return calls === 1
+          ? { content: '', toolCalls: [{ id: 'c1', name: 'workspace.read_file', arguments: { path: 'x' } }] }
+          : { content: 'final answer', toolCalls: [] };
+      },
+    };
+    app = buildApp(dir, { baseUrl: null, apiKey: null, model: null },
+      rogue, { skillsDir });
+    await app.ready();
+
+    const { task } = await setupTask('builder');
+    const res = await call('POST', `/api/tasks/${task.id}/run`);
+    expect(res.status).toBe(202);
+    const run = await waitForRun(app, res.body.id);
+    expect(run.status).toBe('completed');
+    expect(run.artifactsWritten).toBe(0);
+
+    const detail = (await call('GET', `/api/runs/${run.id}`)).body;
+    const toolResult = detail.trace.steps.find(
+      (s: { kind: string; detail: { tool?: string } }) =>
+        s.kind === 'tool_result' && s.detail.tool === 'workspace.read_file');
+    expect(toolResult).toBeTruthy();
+    expect(toolResult.detail.ok).toBe(false);
+    expect(toolResult.detail.error).toContain('TOOL_NOT_GRANTED');
   });
 
   it('rejects running a task assigned to a human', async () => {

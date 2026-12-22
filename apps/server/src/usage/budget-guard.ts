@@ -84,13 +84,17 @@ export class BudgetGuard {
     projectId: string; agentId: string; acuLimit?: number;
   }): { acuCap: number | null } {
     // Max concurrent billed sessions — counts live rows in
-    // execution_sessions, not the ledger (the ledger records completed spend).
+    // execution_sessions, not the ledger (the ledger records completed
+    // spend). A cancelled-but-unconfirmed session (remote_pending) still
+    // occupies a slot: the remote worker may still be running.
     const sessionPolicies = this.policiesFor('devin_sessions');
     for (const p of sessionPolicies) {
       const active = this.db
         .prepare(
           `SELECT COUNT(*) AS n FROM execution_sessions
-           WHERE backend = 'devin' AND status IN ('dispatched', 'running', 'awaiting_collection')`,
+           WHERE backend = 'devin'
+             AND (status IN ('dispatched', 'running', 'awaiting_collection')
+               OR remote_pending = 1)`,
         )
         .get() as { n: number };
       if (active.n >= p.maxValue) {

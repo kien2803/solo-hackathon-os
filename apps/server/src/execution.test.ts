@@ -191,7 +191,7 @@ describe('execution sessions (M10)', () => {
     expect(sessions[0].taskId).toBe(task.id);
   });
 
-  it('CAPABILITY_DENIED when a non-builder agent tries to delegate', async () => {
+  it('a non-builder agent can never reach the delegate tool', async () => {
     await rebuild({ scripted: true });
     const p = await createProject();
     const task = await createTask(p.id, 'research');
@@ -206,7 +206,9 @@ describe('execution sessions (M10)', () => {
     const detail = (await call('GET', `/api/runs/${accepted.id}`)).body;
     const toolStep = detail.trace.steps.find(
       (s: { kind: string; detail: { tool?: string } }) => s.kind === 'tool_result' && s.detail.tool === 'execution.delegate');
-    expect(toolStep.detail.error).toContain('CAPABILITY_DENIED');
+    // Denied at the offer-set layer — execution.delegate isn't in
+    // research's resolved tools at all (and it lacks the capability too).
+    expect(toolStep.detail.error).toContain('TOOL_NOT_GRANTED');
   });
 
   it('disabled backend fails dispatch honestly — session marked failed, no fake result', async () => {

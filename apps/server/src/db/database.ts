@@ -475,6 +475,19 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX idx_runs_session ON agent_runs(execution_session_id);
     `,
   },
+  {
+    version: 16,
+    // Cancelled-but-unconfirmed sessions need follow-up: when stop()
+    // returns 'abandoned' the remote worker may still be live and
+    // accruing ACU. stop_outcome records what cancel() proved;
+    // remote_pending keeps the session pollable until the backend
+    // reports a terminal state and the final spend can be settled.
+    sql: `
+      ALTER TABLE execution_sessions ADD COLUMN stop_outcome TEXT NOT NULL DEFAULT '';
+      ALTER TABLE execution_sessions ADD COLUMN remote_pending INTEGER NOT NULL DEFAULT 0;
+      CREATE INDEX idx_sessions_remote_pending ON execution_sessions(remote_pending);
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

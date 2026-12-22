@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { buildApp } from './app.js';
 import type { FastifyInstance } from 'fastify';
 import type { ExecutionSession, UsageRecord, BudgetPolicy } from '@shos/shared';
-import type { ExecutionBridge } from './runtime/exec/bridge.js';
+import type { ExecutionBridge, StopOutcome } from './runtime/exec/bridge.js';
 import type { LLMProvider, LLMResponse } from './runtime/providers/types.js';
 import { openDatabase } from './db/database.js';
 import { UsageLedger } from './usage/ledger.js';
@@ -35,7 +35,7 @@ class FakeDevinBridge implements ExecutionBridge {
   async collect() {
     return { output: '[devin] opened a PR', diffSummary: 'Pull requests:\nhttps://x/pr/1' };
   }
-  async stop() { return 'stopped' as const; }
+  async stop(): Promise<StopOutcome> { return 'stopped'; }
   async usage() { return { acus: this.acus }; }
 }
 
@@ -43,7 +43,9 @@ class FakeDevinBridge implements ExecutionBridge {
 // prove ACU reservations hold while a session is in flight.
 class FlyingDevinBridge extends FakeDevinBridge {
   done = false;
+  stopResult: 'stopped' | 'abandoned' = 'stopped';
   override async status() { return this.done ? 'done' : 'running'; }
+  override async stop() { return this.stopResult; }
 }
 
 // A provider whose generate() is externally gated — lets a second call
@@ -252,6 +254,56 @@ describe('budget policies', () => {
     const id = created.body.id as string;
     expect((await call('DELETE', `/api/usage/policies/${id}`)).status).toBe(204);
     expect((await call('DELETE', `/api/usage/policies/${id}`)).status).toBe(404);
+  });
+
+  it('re-setting the same scope+metric updates in place — budgets never stack', async () => {
+    const first = await call('POST', '/api/usage/policies', {
+      scope: 'agent', scopeId: 'builder', metric: 'acus', maxValue: 10,
+    });
+    expect(first.status).toBe(201);
+    const second = await call('POST', '/api/usage/policies', {
+      scope: 'agent', scopeId: 'builder', metric: 'acus', maxValue: 20,
+    });
+    // An update, not a new row — otherwise "raise to 20" would read as 30.
+    expect(second.status).toBe(200);
+    expect(second.body.id).toBe(first.body.id);
+    const p = await createProject();
+    const u = await usageOf(p.id);
+    const acu = u.policies.filter(
+      x => x.scope === 'agent' && x.scopeId === 'builder' && x.metric === 'acus');
+    expect(acu).toHaveLength(1);
+    expect(acu[0].maxValue).toBe(20);
+  });
+
+  it('an abandoned session still occupies a concurrency slot until the remote settles', async () => {
+    const bridge = new FlyingDevinBridge();
+    bridge.stopResult = 'abandoned';
+    await rebuild(bridge);
+    const p = await createProject();
+    await registerRepo(p.id);
+    await call('POST', '/api/usage/policies', {
+      scope: 'devin_sessions', metric: 'sessions', maxValue: 1,
+    });
+    const t1 = await createTask(p.id);
+    const s1 = (await call('POST', `/api/tasks/${t1.id}/delegate`,
+      { confirmed: true })).body as ExecutionSession;
+    // Unconfirmed stop — the remote may still be running, so the slot
+    // must not free up yet.
+    const cancelled = (await call('POST', `/api/executions/${s1.id}/cancel`))
+      .body as ExecutionSession;
+    expect(cancelled.remotePending).toBe(true);
+    const t2 = await createTask(p.id);
+    const blocked = await call('POST', `/api/tasks/${t2.id}/delegate`,
+      { confirmed: true });
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.code).toBe('BUDGET_EXCEEDED');
+    // Remote reaches terminal → the slot frees.
+    bridge.done = true;
+    const settled = (await call('GET', `/api/executions/${s1.id}`))
+      .body as ExecutionSession;
+    expect(settled.remotePending).toBe(false);
+    expect((await call('POST', `/api/tasks/${t2.id}/delegate`,
+      { confirmed: true })).status).toBe(201);
   });
 });
 

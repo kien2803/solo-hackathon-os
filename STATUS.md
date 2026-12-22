@@ -901,3 +901,36 @@ Attempted a real (non-demo) execution run of the FLOWOPS project:
 - Residual: failed worker left worktree
   `orca/workspaces/flowops-ai/shos-exec-exec_mxyfmzvk6c51e7172c5d` +
   fenced terminal `term_6c5b4a94-…` (dispatch ctx_061ce0d51c6d).
+
+## Devin real-run verification (2026-12-22, second pass)
+
+- Devin credentials saved via Settings (key + org `org-cdcbe2bc…`, maxAcu cap 5); connection test passed.
+- Devin requires `git_remote` repos — `local_path` is rejected at dispatch. Registered `kien2803/flowops-ai` (private GitHub, pushed via gh) as `repo_mxyg9iuse4abb222a5f0`.
+- Budget guard did its job: builder's per-agent `acus` policy (max 1) blocked the first dispatch; raised to 5 via `POST /api/usage/policies` upsert.
+- **Bug found + fixed:** `runtime/exec/devin.ts` mapped any Devin `suspended` status → `failed`. Devin suspends on `inactivity` even after producing work. Now `SUSPEND_RESUMABLE = {inactivity, user_request, ''}` → `done`; other suspend details → `failed`. Covered in `devin-contract.test.ts`.
+- Session 1 `exec_mxygcww6a3a7b7fbb1ad` (pre-fix): produced PR #1 on flowops-ai but was marked failed by the old mapping — stays failed, not retroactive.
+- Session 2 `exec_mxygqi7fbee4103e8427` (post-fix, run `run_mxygqi5e266d4fe6a29f`): full chain verified — dispatch → live session (https://app.devin.ai/sessions/d26eb415f01d420491c074696deddc25) → suspended(inactivity) → done → collect → artifact `implementation/exec/exec_mxygqi7fbee4103e8427.md` (worker report + diff summary) → task `task_mxyg9o6r4c6f23f6d0f4` → review → approval `apr_mxygz87g4d09a0202c3f` approved → completed. Never auto-completes.
+- Deliverable verified: PR #2 README "KPI definitions" — every formula matches `computeKpis` in engine.ts. Devin reported `acus_consumed: 0.0` on both sessions (may be API lag on fresh sessions).
+- Ledger: `session_count` kind=actual units=1 per dispatch, attributed to `builder` + correct task/session ids. `devin_acu` sum 0 (Devin reported 0); reserved released to 0 after settle — reserved vs used handled correctly.
+- Open: PR #1 and PR #2 both open on flowops-ai and overlap (both add README KPI docs) — merge one, close the other. Real LLM provider still unconfigured → steps 1/3/4 of the verification plan remain blocked on `SHOS_LLM_*` creds.
+
+## Full setup pass (2026-12-22, third pass)
+
+- `PUT /api/settings/exec-backend` → `devin` is now the app-level default
+  backend (source: app, persisted in data/settings.json). Runs without an
+  explicit `engine` dispatch real Devin sessions — still gated by
+  `confirmed:true` + budget policies.
+- Devin creds persisted DPAPI-encrypted in `data/settings.json`; survives
+  restarts, no `.env` needed (`.env` comments updated to say so).
+- PR overlap resolved: **PR #2 merged** (squash `c2f8e20`), **PR #1 closed**
+  as superseded. Local `flowops-ai` pulled to main `c2f8e20`.
+- User chose "Devin" for reasoning too — Devin CAN drive any task run
+  (`engine:'devin'` or the new default), including research/architect/tester
+  tasks; the session IS the reasoning loop, collect writes the artifact.
+  It CANNOT drive Chat / Orchestrator decompose / Team Reporter — those are
+  hardwired to an OpenAI-compatible chat/completions `LLMProvider`. No
+  Devin-backed LLM adapter exists (session-per-message would be ACU-
+  expensive); those surfaces stay Demo until `SHOS_LLM_*` gets a key.
+- Current setup state: Devin ✅ (default, 5 ACU cap) · Orca plumbed, parked
+  (local claude out of credit) · LLM surfaces: DEMO (needs chat-endpoint
+  key) · Brave research: skipped · exec backend: devin.

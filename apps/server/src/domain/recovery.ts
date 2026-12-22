@@ -11,7 +11,10 @@
 //   in the external backend (Orca runtime, Devin cloud) which may still
 //   be running it. refresh() asks the backend for the truth; declaring
 //   them dead here would be a guess. An event notes the ambiguity.
-// - usage_reservations past expiry are deleted outright.
+// - usage_reservations past expiry are deleted — EXCEPT holds of sessions
+//   the remote may still be driving (dispatched/running, remote_pending).
+//   Same predicate as ledger.reservedSum(): a live session's hold must
+//   never expire, or freed headroom gets re-spent while spend grows.
 import type { DatabaseSync } from 'node:sqlite';
 import type { EventLog } from './event-log.js';
 import { now } from '@shos/shared';
@@ -48,7 +51,11 @@ export function reconcileOnBoot(db: DatabaseSync, events: EventLog): {
       UPDATE agents SET status = 'idle', current_task_id = NULL
       WHERE status = 'working'
     `).run().changes);
-    db.prepare('DELETE FROM usage_reservations WHERE expires_at <= ?')
+    db.prepare(`DELETE FROM usage_reservations WHERE expires_at <= ?
+      AND (execution_session_id IS NULL
+        OR execution_session_id NOT IN (
+          SELECT id FROM execution_sessions
+          WHERE status IN ('dispatched','running') OR remote_pending = 1))`)
       .run(now());
     db.exec('COMMIT');
   } catch (e) {

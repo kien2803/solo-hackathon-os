@@ -934,3 +934,29 @@ Attempted a real (non-demo) execution run of the FLOWOPS project:
 - Current setup state: Devin ✅ (default, 5 ACU cap) · Orca plumbed, parked
   (local claude out of credit) · LLM surfaces: DEMO (needs chat-endpoint
   key) · Brave research: skipped · exec backend: devin.
+
+## Review — 2026-12-22 (fourth pass)
+
+Re-review of ledger, engine, executions domain, SSRF guard, config,
+recovery. One real bug found + fixed:
+
+- **`reconcileOnBoot` deleted live-session holds.** The TTL exemption in
+  `ledger.reservedSum()` keeps a hold alive past expiry while its session
+  is still live remotely — but the boot cleanup deleted *every* row with
+  `expires_at <= now` unconditionally. A restart during a >6h Devin
+  session (or an abandoned-but-pending one past TTL) silently freed the
+  budget hold — the exact overshoot the second hardening pass closed.
+  The DELETE now mirrors the `reservedSum` predicate (live holds keep
+  their rows; orphan/done-session rows still purge). Regression test:
+  `usage.test.ts` "boot cleanup keeps live-session holds".
+
+Confirmed sound (documented, defensible, or previously accepted):
+- `checkDevinSpend` refuses when headroom < requested cap (doc/behavior
+  mismatch — refuse-early chosen); `.env` loader dead `#` check + no
+  inline comments; SSRF resolve-then-fetch DNS-rebinding window
+  (localhost tool); `STATUS_*`/`SUSPEND_*` sets are exact-matched.
+- README test count was stale (203 → actual 219). Fixed.
+
+Verified: `npm test` 219/219 (21 shared + 194 server + 4 web),
+`npm run typecheck` clean. `npm run build` unchanged scope — recovery +
+test only.

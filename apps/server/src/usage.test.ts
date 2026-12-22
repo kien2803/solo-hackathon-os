@@ -8,6 +8,8 @@ import type { ExecutionSession, UsageRecord, BudgetPolicy } from '@shos/shared';
 import type { ExecutionBridge, StopOutcome } from './runtime/exec/bridge.js';
 import type { LLMProvider, LLMResponse } from './runtime/providers/types.js';
 import { openDatabase } from './db/database.js';
+import { EventLog } from './domain/event-log.js';
+import { reconcileOnBoot } from './domain/recovery.js';
 import { UsageLedger } from './usage/ledger.js';
 import { BudgetGuard } from './usage/budget-guard.js';
 import { meteredGenerate } from './usage/metered.js';
@@ -395,6 +397,41 @@ describe('reservation lifecycle', () => {
     hold('ghost-session', 6); // no session row at all — orphaned hold
     // Live (3) + remote-pending (5) keep holding; a finished session's
     // (4) and an orphaned (6) hold expire normally.
+    expect(ledger.reservedSum({ projectId: 'p1', kind: 'devin_acu' }).units).toBe(8);
+    db.close();
+  });
+
+  it('boot cleanup keeps live-session holds — a restart must not free a live hold', async () => {
+    const db = openDatabase(mkdtempSync(join(tmpdir(), 'shos-p0-')));
+    const ledger = new UsageLedger(db);
+    const events = new EventLog(db);
+    const t = new Date().toISOString();
+    db.prepare('INSERT INTO projects (id, name, created_at, updated_at) VALUES (?,?,?,?)')
+      .run('p1', 'P', t, t);
+    const ins = db.prepare(
+      `INSERT INTO execution_sessions
+        (id, project_id, agent_id, backend, status, instructions, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?)`);
+    ins.run('s-live', 'p1', 'builder', 'devin', 'running', 'x', t, t);
+    ins.run('s-done', 'p1', 'builder', 'devin', 'completed', 'x', t, t);
+    ins.run('s-pend', 'p1', 'builder', 'devin', 'cancelled', 'x', t, t);
+    db.prepare('UPDATE execution_sessions SET remote_pending = 1 WHERE id = ?')
+      .run('s-pend');
+    const hold = (sid: string, units: number) => ledger.reserve({
+      projectId: 'p1', agentId: 'builder', executionSessionId: sid,
+      kind: 'devin_acu', units, ttlMs: -1000,
+    });
+    hold('s-live', 3);
+    hold('s-done', 4);
+    hold('s-pend', 5);
+    hold('ghost-session', 6);
+    reconcileOnBoot(db, events);
+    // Live (3) + remote-pending (5) survive the restart; done (4) +
+    // orphan (6) are purged — same predicate as reservedSum().
+    const rows = db.prepare(
+      'SELECT execution_session_id AS sid FROM usage_reservations ORDER BY sid',
+    ).all() as { sid: string }[];
+    expect(rows.map(r => r.sid)).toEqual(['s-live', 's-pend']);
     expect(ledger.reservedSum({ projectId: 'p1', kind: 'devin_acu' }).units).toBe(8);
     db.close();
   });

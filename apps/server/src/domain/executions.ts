@@ -506,7 +506,11 @@ export class ExecutionService {
     // an abandoned session stays remote-pending until the backend itself
     // reaches a terminal state (refresh() re-settles any extra spend).
     const outcome = await this.bridgeFor(s).stop(s);
-    await this.settleAcu(s);
+    // 'abandoned' = remote may still be running and accruing ACU — the
+    // settle keeps a shrunk hold (cap − used-so-far) so the freed budget
+    // can't be re-spent while spend may still be growing. The residual
+    // hold is released when the remote settles (refresh()).
+    await this.settleAcu(s, { keepHold: outcome === 'abandoned' });
     this.patch(id, {
       status: 'cancelled',
       stopOutcome: outcome,
@@ -534,7 +538,7 @@ export class ExecutionService {
    * - ACU is 'actual' only when Devin reports a number; otherwise a
    *   single 'unavailable' marker is recorded — never a fabricated figure.
    */
-  private async settleAcu(s: ExecutionSession): Promise<void> {
+  private async settleAcu(s: ExecutionSession, opts?: { keepHold?: boolean }): Promise<void> {
     if (!this.usage || s.backend !== 'devin') return;
     // A bridge that can't report consumption yields the 'unavailable'
     // marker — settling must never fail a refresh on a bridge gap.
@@ -570,7 +574,30 @@ export class ExecutionService {
           });
         }
       }
-      this.usage.releaseForSession(s.id);
+      if (opts?.keepHold) {
+        // Remote unconfirmed: shrink the hold to the cap's un-spent
+        // remainder instead of releasing — a fresh delegation must not
+        // re-spend headroom a still-running remote can still consume.
+        const held = (this.db.prepare(
+          `SELECT COALESCE(SUM(reserved_units),0) AS units
+           FROM usage_reservations WHERE execution_session_id = ?`,
+        ).get(s.id) as { units: number }).units;
+        this.usage.releaseForSession(s.id);
+        const recordedUnits = acus ?? prior.actualUnits;
+        const stillMayUse = Math.max(0, held - recordedUnits);
+        if (stillMayUse > 0) {
+          this.usage.reserve({
+            projectId: s.projectId, agentId: s.agentId, taskId: s.taskId,
+            executionSessionId: s.id, kind: 'devin_acu',
+            units: stillMayUse,
+            // TTL bounds crash leaks; while the session stays
+            // remote-pending reservedSum exempts it anyway.
+            ttlMs: 6 * 60 * 60_000,
+          });
+        }
+      } else {
+        this.usage.releaseForSession(s.id);
+      }
       this.db.exec('COMMIT');
     } catch (e) {
       this.db.exec('ROLLBACK');

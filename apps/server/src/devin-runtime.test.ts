@@ -315,6 +315,16 @@ describe('devin run engine', () => {
     expect(cancelled.remotePending).toBe(true);
     await waitForRun(app, run.id); // run ends failed on the cancelled session
 
+    // Budget protection while the remote may still run: the cap's
+    // un-spent remainder (5 reserved − 2 confirmed) stays held — a fresh
+    // delegation cannot re-spend headroom a live remote can consume.
+    const midAgents = (await call('GET', '/api/usage/agents')).body as {
+      agentId: string; usedAcu: number; reservedAcu: number;
+    }[];
+    const bMid = midAgents.find(a => a.agentId === 'builder')!;
+    expect(bMid.usedAcu).toBe(2);
+    expect(bMid.reservedAcu).toBe(3);
+
     // The remote keeps "running" — refresh leaves the flag set.
     const still = (await call('GET', `/api/executions/${sid}`))
       .body as ExecutionSession;
@@ -327,6 +337,14 @@ describe('devin run engine', () => {
     const settled = (await call('GET', `/api/executions/${sid}`))
       .body as ExecutionSession;
     expect(settled.remotePending).toBe(false);
+    // The residual hold is released at remote settle — used grows to the
+    // final 4 via an append-only delta row.
+    const endAgents = (await call('GET', '/api/usage/agents')).body as {
+      agentId: string; usedAcu: number; reservedAcu: number;
+    }[];
+    const bEnd = endAgents.find(a => a.agentId === 'builder')!;
+    expect(bEnd.usedAcu).toBe(4);
+    expect(bEnd.reservedAcu).toBe(0);
     const acus = (await usageRecords(p.id))
       .filter(r => r.kind === 'devin_acu' && r.executionSessionId === sid);
     expect(acus.reduce((n, r) => n + (r.units ?? 0), 0)).toBe(4);

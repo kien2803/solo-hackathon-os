@@ -147,7 +147,7 @@ flowchart TB
         D["domain/<br/>tasks · approvals · artifacts · evidence<br/>executions · runs · events"]
         SK["skills/ + conversations/ + team/ + usage/<br/>registry · resolver · service<br/>board · handoffs · reporter · ledger · guard"]
         RT["runtime/<br/>engine loop · tools · providers<br/>exec bridges: orca · devin · demo"]
-        DB[("node:sqlite<br/>migrations v1–v11")]
+        DB[("node:sqlite<br/>migrations v1–v16")]
         LLM["LLMProvider<br/>Demo or OpenAI-compatible"]
         R --> D
         D --> SK
@@ -194,7 +194,7 @@ flowchart LR
     B --> SES["execution_session<br/>dispatched → running →<br/>awaiting_collection"]
     SES --> COL["collect → labelled artifact<br/>+ unverified evidence"]
     COL --> REV["review → Founder decides"]
-    SES -.->|cancel| STOP["stop confirmed / abandoned<br/>recorded honestly"]
+    SES -.->|cancel| STOP["stop confirmed / abandoned<br/>recorded honestly; unspent cap stays<br/>held until the remote settles"]
 ```
 
 ## Using it — the typical session
@@ -260,7 +260,7 @@ Environment (all `SHOS_*`, see `apps/server/src/config.ts`):
 ## Verify
 
 ```bash
-npm test           # 164 tests: shared + server + web
+npm test           # 176 tests: shared + server + web
 npm run typecheck  # tsc across all packages
 npm run build      # production build of the web app
 npm run smoke      # live HTTP smoke against a booted server (demo backend)

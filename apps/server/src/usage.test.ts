@@ -368,6 +368,38 @@ describe('metered call — reservations', () => {
   });
 });
 
+describe('reservation lifecycle', () => {
+  it('a reservation held by a live session does not expire — TTL only bounds leaks', async () => {
+    const db = openDatabase(mkdtempSync(join(tmpdir(), 'shos-p0-')));
+    const ledger = new UsageLedger(db);
+    const t = new Date().toISOString();
+    db.prepare('INSERT INTO projects (id, name, created_at, updated_at) VALUES (?,?,?,?)')
+      .run('p1', 'P', t, t);
+    const ins = db.prepare(
+      `INSERT INTO execution_sessions
+        (id, project_id, agent_id, backend, status, instructions, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?)`);
+    ins.run('s-live', 'p1', 'builder', 'devin', 'running', 'x', t, t);
+    ins.run('s-done', 'p1', 'builder', 'devin', 'completed', 'x', t, t);
+    ins.run('s-pend', 'p1', 'builder', 'devin', 'cancelled', 'x', t, t);
+    db.prepare('UPDATE execution_sessions SET remote_pending = 1 WHERE id = ?')
+      .run('s-pend');
+    // All four reservations are already past their TTL:
+    const hold = (sid: string, units: number) => ledger.reserve({
+      projectId: 'p1', agentId: 'builder', executionSessionId: sid,
+      kind: 'devin_acu', units, ttlMs: -1000,
+    });
+    hold('s-live', 3);
+    hold('s-done', 4);
+    hold('s-pend', 5);
+    hold('ghost-session', 6); // no session row at all — orphaned hold
+    // Live (3) + remote-pending (5) keep holding; a finished session's
+    // (4) and an orphaned (6) hold expire normally.
+    expect(ledger.reservedSum({ projectId: 'p1', kind: 'devin_acu' }).units).toBe(8);
+    db.close();
+  });
+});
+
 describe('Phase 8 — path coverage', () => {
   it('decompose records an llm_tokens row attributed to the orchestrator', async () => {
     const p = await createProject();

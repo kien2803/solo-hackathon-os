@@ -81,11 +81,18 @@ export class AgentRunner {
   private active = new Set<string>(); // one run per task at a time
   private activeAgents = new Set<string>(); // Phase 9: one run per agent too
   private pending = new Map<string, Promise<void>>(); // runId → loop done
+  /** Set on shutdown — loops exit quietly instead of throwing against a
+   *  closing DB. Rows stay 'running': a restarted instance re-attaches
+   *  them via resumeDetached() / reconcileOnBoot(). */
+  private stopped = false;
 
   constructor(
     private services: RunnerDeps,
     private provider: LLMProvider,
   ) {}
+
+  /** Graceful shutdown — called from the app's onClose hook. */
+  stop(): void { this.stopped = true; }
 
   async runTask(taskId: string, actor = 'human',
     opts: { engine?: string; confirmed?: boolean; repoId?: string } = {},
@@ -115,8 +122,9 @@ export class AgentRunner {
     const done = (prepared.engine === 'llm' ? this.drive(prepared) : this.driveBackend(prepared, opts))
       .catch(err => {
         // drive() finishes the run record itself; this catch guards against
-        // the unexpected (never leave the task looking active).
-        console.error('[agent-runner] run loop failed:', err);
+        // the unexpected (never leave the task looking active). Quiet on
+        // shutdown — a closing DB is the loop's exit signal, not a failure.
+        if (!this.stopped) console.error('[agent-runner] run loop failed:', err);
       })
       .finally(() => {
         this.active.delete(taskId);
@@ -180,7 +188,9 @@ export class AgentRunner {
         const step = (kind: TraceStep['kind'], detail: Record<string, unknown>) =>
           trace.steps.push({ at: now(), kind, detail });
         const done = this.driveSession(prepared, run.executionSessionId!, trace, step)
-          .catch(err => console.error('[agent-runner] detached run loop failed:', err))
+          .catch(err => {
+            if (!this.stopped) console.error('[agent-runner] detached run loop failed:', err);
+          })
           .finally(() => {
             this.active.delete(task.id);
             this.activeAgents.delete(agent.id);
@@ -350,6 +360,7 @@ export class AgentRunner {
     const deadline = Date.now() + TIMEOUT_MS;
     try {
       while (iterations < MAX_ITERATIONS) {
+        if (this.stopped) return run; // quiet exit — DB may already be closing
         if (Date.now() > deadline) {
           status = 'timeout';
           step('error', { reason: 'timeout', elapsedMs: TIMEOUT_MS });
@@ -474,6 +485,13 @@ export class AgentRunner {
     // never leaves 'running' rows stranded until the next restart.
     try {
       while (session.status === 'dispatched' || session.status === 'running') {
+        // Shutdown: exit without finalizing — the run row stays 'running'
+        // so a restarted instance re-attaches via resumeDetached(). A
+        // 'failed' write here would orphan the live remote session.
+        if (this.stopped) {
+          step('error', { reason: 'runner_stopped', sessionId });
+          return run;
+        }
         if (Date.now() > deadline) {
           status = 'timeout';
           error = `backend session did not settle inside the run timeout — ` +

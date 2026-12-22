@@ -229,14 +229,24 @@ export class UsageLedger {
     }
   }
 
-  /** Total currently-held reservations for a scope (unexpired only). */
+  /**
+   * Total currently-held reservations for a scope. The TTL bounds
+   * crash-leaked holds — but a reservation linked to a session the
+   * remote may still be driving (dispatched/running, or cancelled but
+   * remote-pending) must NOT expire: the remote can keep consuming past
+   * the TTL and silently freeing the hold would overshoot the budget.
+   */
   reservedSum(filters: {
     projectId?: string;
     agentId?: string;
     taskId?: string;
     kind?: UsageKind;
   }): { tokens: number; units: number } {
-    const where: string[] = ['expires_at > ?'];
+    const where: string[] = [
+      `(expires_at > ? OR execution_session_id IN (
+        SELECT id FROM execution_sessions
+        WHERE status IN ('dispatched','running') OR remote_pending = 1))`,
+    ];
     const params: unknown[] = [new Date().toISOString()];
     if (filters.projectId) {
       where.push('project_id = ?');

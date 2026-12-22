@@ -2,7 +2,7 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-21 (Devin-agent-runtime — ALL PHASES DONE)
+> Last updated: 2026-12-22 (second hardening pass — reservation holds)
 
 ## Where we are
 
@@ -500,10 +500,12 @@ hardening.
 
 ## What's next (see `docs/milestones.md`)
 
-- [ ] Founder-side Devin setup: set `SHOS_EXEC_DEVIN_API_KEY/_ORG_ID`,
-      register each project's `git_remote` repo on the Dashboard,
-      allocate per-agent ACU budgets on the Usage page, set
-      `SHOS_EXEC_BACKEND=devin` (or per-project `execBackend`).
+- [ ] **BLOCKED on credentials** — `.env` has `SHOS_LLM_*` /
+      `SHOS_EXEC_DEVIN_*` keys but all values are EMPTY. Founder-side
+      Devin setup: fill `.env`, register each project's `git_remote`
+      repo on the Dashboard, allocate per-agent ACU budgets on the Usage
+      page, set `SHOS_EXEC_BACKEND=devin` (or per-project `execBackend`),
+      restart `dev:server` (env loads at boot only).
 - [ ] Manual real-Devin acceptance run — `devin-smoke.mjs` with
       `SHOS_DEVIN_SMOKE_CONFIRM=I_ACCEPT_ACU_SPEND` (spends real ACU).
 - [ ] Real run-through: set `SHOS_EXEC_BACKEND=orca` + `SHOS_LLM_*`,
@@ -517,7 +519,7 @@ hardening.
 ```bash
 cd "solo-hackathon-os"
 npm install            # if needed
-npm test               # expect 164 green (21 shared + 139 server + 4 web)
+npm test               # expect 176 green (21 shared + 151 server + 4 web)
 npm run dev:server     # API → http://127.0.0.1:3210
 npm run dev:web        # UI  → http://localhost:5173
 ```
@@ -743,3 +745,37 @@ Remaining known items (unchanged): `checkDevinSpend` refuses when
 headroom < requested cap (documented clamp only applies uncapped —
 refuse-early is defensible); `.env` loader inline comments; expired
 reservation rows accumulate; SSRF DNS-rebinding window.
+
+## Second hardening pass — reservation holds while remote is live (2026-12-22)
+
+- **Live sessions can't lose their budget hold** — `ledger.reservedSum()`
+  now counts session-linked reservations past their TTL whenever the
+  session's `status IN ('dispatched','running') OR remote_pending = 1`.
+  The TTL only bounds leaks: holds of finished or orphaned sessions still
+  expire. Before this, a Devin run crossing the 6h TTL freed headroom a
+  still-running remote could re-spend — silent budget overshoot.
+- **Abandoned sessions keep the unspent remainder** — `cancel()` on an
+  unconfirmed stop now settles spend-so-far, then re-reserves
+  `held − recordedUnits` (6h TTL) instead of releasing the whole cap. Freed-but-live headroom can no longer be
+  re-spent while the remote may still accrue; the residual hold releases
+  when the remote settles (or when TTL bounds it after settle).
+- **Quiet teardown** — `AgentRunner.stop()` + onClose ordering: detached
+  run loops exit without finalizing (rows stay `running` for
+  `resumeDetached`), catch blocks suppress the post-close "database is
+  not open" noise instead of logging it as a run error.
+- **Docs sync** — README test count 164 → 176, migrations v1–v11 → v1–v16,
+  and the session-lifecycle diagram now notes the held-until-remote-settle
+  guarantee.
+
+New coverage: TTL-exemption matrix (live/done/pending/orphan holds —
+`usage.test.ts`); abandoned-cancel residual-hold assertions at mid-cancel
+and post-settle (`devin-runtime.test.ts`).
+
+Verified: `npm test` 176/176 (21 shared + 151 server + 4 web),
+`npm run typecheck` clean, `npm run build` clean.
+
+**Blocked (needs founder input):** the real-Devin smoke and real-LLM
+Chat/Reporter verification — `.env` has `SHOS_LLM_*` / `SHOS_EXEC_DEVIN_*`
+keys but all values are EMPTY. To unblock: fill `.env`, set
+`SHOS_EXEC_BACKEND=devin`, restart `dev:server` (env loads at boot only),
+then `npm run smoke` / `devin-smoke.mjs` (spends real ACU).

@@ -1,4 +1,4 @@
-import type { ChatMessage, LLMProvider, LLMResponse, ToolDefinition } from './types.js';
+import type { LLMProvider, LLMResponse } from './types.js';
 
 /**
  * MutableProvider — a stable LLMProvider reference whose inner provider can
@@ -17,9 +17,7 @@ export class MutableProvider implements LLMProvider {
   get current(): LLMProvider { return this.inner; }
   set(provider: LLMProvider): void { this.inner = provider; }
 
-  generate(input: {
-    messages: ChatMessage[]; tools?: ToolDefinition[]; temperature?: number;
-  }): Promise<LLMResponse> {
+  generate(input: Parameters<LLMProvider['generate']>[0]): Promise<LLMResponse> {
     return this.inner.generate(input);
   }
 }

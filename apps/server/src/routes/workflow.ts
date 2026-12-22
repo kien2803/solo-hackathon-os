@@ -216,7 +216,9 @@ export function registerWorkflowRoutes(app: FastifyInstance, s: Services): void 
     const resp = await meteredGenerate(
       { provider: s.provider, usage: s.usage, budget: s.budget },
       { projectId, agentId: 'agent:orchestrator' },
-      { messages: buildDecomposeMessages(project, goal, agents) },
+      // Founder kicked this off from the UI — interactive; a task plan is
+      // bounded JSON, never needs an open-ended completion.
+      { messages: buildDecomposeMessages(project, goal, agents), maxTokens: 1500, priority: 'interactive' },
     );
     const proposal = parsePlanProposal(resp.content, agents, goal);
     const approval = s.approvals.requestPlanProposal(

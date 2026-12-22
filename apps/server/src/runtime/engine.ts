@@ -627,7 +627,9 @@ export class AgentRunner {
       return await meteredGenerate(
         { provider: this.provider, usage: this.services.usage, budget: this.services.budget },
         scope,
-        { messages, tools },
+        // Tool-loop turns need completion headroom for JSON arguments,
+        // but a runaway loop should never be allowed to ramble uncapped.
+        { messages, tools, maxTokens: 1024 },
       );
     } catch (e) {
       if (e instanceof DomainError) throw e;

@@ -103,6 +103,11 @@ export class TeamDiscussion {
                 },
               ],
               tools: [],
+              // 2-3 sentences ≈ 60-90 tokens; the cap stops a weak model
+              // from burning the whole window rambling, and 'background'
+              // lets founder-facing calls jump the queue between rounds.
+              maxTokens: 160,
+              priority: 'background',
             },
           );
           const label = this.provider.isDemo ? '[DEMO] ' : '';

@@ -1178,3 +1178,27 @@ note via context.ts.
   llama3.2:3b limitation, not a wiring bug — a stronger instruct model
   (qwen2.5:7b) is the real unlock.
 - Tests: lane asserts added to discussion.test.ts → 227 total green.
+
+## 2026-12-23 — Token/concurrency optimization + model swap
+
+Founder concern: all agents hitting one local model burns tokens and
+blocks founder-facing work. Two layers shipped:
+
+- **maxTokens caps** through the whole path (LLMProvider → metered →
+  OpenAI `max_tokens`): discussion 160, 1:1 chat 320, reporter answer
+  260, report 900, decompose 1500, engine tool-loop 1024. Uncapped
+  completions were the biggest waste — a rambling 3B model burns the
+  window on every turn.
+- **QueuedProvider** — single-lane priority queue wrapping
+  MutableProvider. Local inference serializes at Ollama anyway; making
+  the queue ours decides WHO waits: `interactive` (founder chat,
+  reporter answer, decompose) preempts queued `background` work
+  (discussion rounds), FIFO within a level.
+- laneRoster trimmed to 1-2 word lane labels (~80 prompt tokens saved
+  per call; full sentence only needed once in YOUR LANE).
+- Model swapped llama3.2:3b → **qwen2.5:3b** (same 2GB footprint, much
+  stronger instruction-following + Vietnamese). Live discussion: all
+  members stayed in-lane and argued on-topic. Known qwen quirk:
+  occasional Han-character bleed ("tinh简版").
+- Tests: +3 QueuedProvider (priority preemption, FIFO, pending count)
+  → 230 total, typecheck + build clean.

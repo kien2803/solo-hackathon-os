@@ -125,11 +125,11 @@ export class TeamReporter {
   /** Phase 8: reporter calls go through the same metered path as every
    *  other LLM call — budget-gated, reserved, reconciled to actuals. */
   private generate(messages: { role: 'system' | 'user'; content: string }[],
-    projectId: string) {
+    projectId: string, opts: { maxTokens: number; priority: 'interactive' | 'normal' }) {
     return meteredGenerate(
       { provider: this.provider, usage: this.deps.usage, budget: this.deps.budget },
       { projectId, agentId: 'system:reporter' },
-      { messages, tools: [] },
+      { messages, tools: [], ...opts },
     );
   }
 
@@ -142,7 +142,7 @@ export class TeamReporter {
     const resp = await this.generate([
       { role: 'system', content: `${REPORT_FORMAT}\n- ${langNote}` },
       { role: 'user', content: `Current team state:\n\n${facts}` },
-    ], projectId);
+    ], projectId, { maxTokens: 900, priority: 'normal' });
     const label = this.provider.isDemo ? '[DEMO] ' : '';
     return this.board.post(projectId, 'reporter', 'system:reporter',
       `${label}${resp.content}`, { eventType: 'report' });
@@ -162,7 +162,7 @@ export class TeamReporter {
         `Be brief and plain; say what you don't know. ${langNote}\n\n` +
         humanStyle(language) },
       { role: 'user', content: `Facts:\n${facts}\n\nQuestion: ${question.trim()}` },
-    ], projectId);
+    ], projectId, { maxTokens: 260, priority: 'interactive' });
     const label = this.provider.isDemo ? '[DEMO] ' : '';
     return this.board.post(projectId, 'reporter', 'system:reporter',
       `${label}${resp.content}`, { eventType: 'answer' });

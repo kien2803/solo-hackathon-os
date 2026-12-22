@@ -14,6 +14,7 @@ import type {
   ChatMessage,
   LLMProvider,
   LLMResponse,
+  LlmPriority,
   ToolDefinition,
 } from '../runtime/providers/types.js';
 import type { UsageLedger } from './ledger.js';
@@ -39,7 +40,10 @@ export async function meteredGenerate(
     budget?: BudgetGuard;
   },
   scope: MeteredScope,
-  request: { messages: ChatMessage[]; tools?: ToolDefinition[]; temperature?: number },
+  request: {
+    messages: ChatMessage[]; tools?: ToolDefinition[]; temperature?: number;
+    maxTokens?: number; priority?: LlmPriority;
+  },
 ): Promise<LLMResponse> {
   const est = estimateTokens(request.messages);
   deps.budget?.checkLlmSpend({
@@ -61,6 +65,8 @@ export async function meteredGenerate(
       messages: request.messages,
       tools: request.tools ?? [],
       temperature: request.temperature,
+      maxTokens: request.maxTokens,
+      priority: request.priority,
     });
   } catch (e) {
     if (reservation) deps.usage?.release(reservation);

@@ -42,6 +42,7 @@ export class OpenAiProvider implements LLMProvider {
     messages: ChatMessage[];
     tools?: ToolDefinition[];
     temperature?: number;
+    maxTokens?: number;
   }): Promise<LLMResponse> {
     const url = this.baseUrl.replace(/\/+$/, '') + '/chat/completions';
     const res = await fetch(url, {
@@ -59,6 +60,7 @@ export class OpenAiProvider implements LLMProvider {
         })),
         tool_choice: input.tools?.length ? 'auto' : undefined,
         temperature: input.temperature ?? 0.2,
+        max_tokens: input.maxTokens,
       }),
       signal: AbortSignal.timeout(90_000),
     });

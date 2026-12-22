@@ -140,7 +140,9 @@ export class ConversationService {
       const resp = await meteredGenerate(
         { provider: this.provider, usage: this.usage, budget: this.budget },
         { projectId: conv.projectId, agentId: agent.id, conversationId },
-        { messages, tools: [] },
+        // Founder is waiting on this reply — interactive priority jumps
+        // queued background work; chat answers stay short.
+        { messages, tools: [], maxTokens: 320, priority: 'interactive' },
       );
       reply = this.append(conversationId, 'agent', resp.content, {
         skills: resolved.skillIds,

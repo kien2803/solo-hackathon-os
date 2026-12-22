@@ -20,9 +20,22 @@ export function laneOf(agentId: string): string {
   return LANES[agentId] ?? 'Your stated role only.';
 }
 
+// Short labels for the roster — one or two words per member. The full
+// sentence is only needed once (YOUR LANE); repeating it seven times per
+// call wastes ~80 prompt tokens on every message of every round.
+const LANE_SHORT: Record<string, string> = {
+  orchestrator: 'coordination',
+  research: 'the problem',
+  innovator: 'solutions',
+  architect: 'system design',
+  builder: 'the build',
+  evaluator: 'verdicts/risks',
+  debugger: 'failures',
+};
+
 /** Roster line so every member knows who owns what — for deferrals. */
 export function laneRoster(agents: { id: string; name: string }[]): string {
   return agents
-    .map(a => `- ${a.name}: ${LANES[a.id] ?? a.name}`)
+    .map(a => `- ${a.name}: ${LANE_SHORT[a.id] ?? a.name}`)
     .join('\n');
 }

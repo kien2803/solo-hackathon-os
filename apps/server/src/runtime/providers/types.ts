@@ -35,6 +35,12 @@ export interface LLMResponse {
   usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
 }
 
+/** Queue priority — only meaningful behind a QueuedProvider. Local
+ *  models serialize inference anyway, so ordering the queue is what
+ *  decides whether a founder-facing answer waits behind a background
+ *  discussion round or jumps it. */
+export type LlmPriority = 'interactive' | 'normal' | 'background';
+
 export interface LLMProvider {
   name: string;
   /** true when no real model is backing this — output must be labelled. */
@@ -44,5 +50,8 @@ export interface LLMProvider {
     messages: ChatMessage[];
     tools?: ToolDefinition[];
     temperature?: number;
+    /** Completion cap — the cheapest token is the one never generated. */
+    maxTokens?: number;
+    priority?: LlmPriority;
   }): Promise<LLMResponse>;
 }

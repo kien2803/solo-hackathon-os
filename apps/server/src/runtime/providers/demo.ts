@@ -88,7 +88,7 @@ export class DemoProvider implements LLMProvider {
   isDemo = true;
   model = 'demo-none';
 
-  async generate(input: { messages: ChatMessage[] }): Promise<LLMResponse> {
+  async generate(input: Parameters<LLMProvider['generate']>[0]): Promise<LLMResponse> {
     const { messages } = input;
 
     // Orchestrator decomposition: deterministic three-step plan shaped like

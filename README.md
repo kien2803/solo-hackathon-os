@@ -24,8 +24,11 @@ hackathon track; now a general operating system for a one-person AI team.
    shuts everything down cleanly; `Create-Desktop-Shortcut.bat` pins a
    desktop icon. Launching twice never starts a duplicate server.
 
-See `docs/QUICKSTART.md` for the founder walkthrough. Developers can keep
-using the terminal commands below — the launcher is additive.
+See `docs/QUICKSTART.md` for the founder walkthrough and
+`docs/SETUP.md` for the full bilingual (EN/VI) engine configuration
+guide — LLM provider, Devin, Orca, Brave, `.env` reference, and
+troubleshooting. Developers can keep using the terminal commands
+below — the launcher is additive.
 
 ## Features
 
@@ -290,7 +293,7 @@ Environment (all `SHOS_*`, see `apps/server/src/config.ts`):
 ## Verify
 
 ```bash
-npm test           # 203 tests: shared + server + web
+npm test           # 227 tests: shared + server + web
 npm run typecheck  # tsc across all packages
 npm run build      # production build of the web app
 npm run smoke      # live HTTP smoke against a booted server (demo backend)
@@ -307,6 +310,7 @@ node apps/server/scripts/devin-smoke.mjs
 
 ## Design docs
 
+- `docs/SETUP.md` — bilingual EN/VI engine setup + troubleshooting guide
 - `docs/BLUEPRINT_V1.md` — the V1 product blueprint (all phases done)
 - `docs/DREAMER_UPGRADE_PLAN.md` — Dreamer operating-team spec
 - `docs/architecture.md` — domain model, state machine, boundaries

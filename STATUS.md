@@ -2,7 +2,7 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-22 (second hardening pass — reservation holds)
+> Last updated: 2026-12-22 (zero-friction desktop experience)
 
 ## Where we are
 
@@ -779,3 +779,46 @@ Chat/Reporter verification — `.env` has `SHOS_LLM_*` / `SHOS_EXEC_DEVIN_*`
 keys but all values are EMPTY. To unblock: fill `.env`, set
 `SHOS_EXEC_BACKEND=devin`, restart `dev:server` (env loads at boot only),
 then `npm run smoke` / `devin-smoke.mjs` (spends real ACU).
+
+## Desktop experience pass — one-click Windows product (2026-12-22)
+
+**Launcher** (`scripts/launch.mjs` + `Start/Stop/Create-Desktop-Shortcut.bat`):
+Node ≥22.5 gate → port-state probe (`ours` reuse / `foreign` conflict /
+`free`) → `npm ci` only when dep markers are missing → `npm run build`
+only when `apps/web/dist` is missing → single child process
+(`node --import tsx src/index.ts`, stdout/stderr teed to
+`data/logs/server.log`) → `/api/health` wait → browser open → SIGINT/
+exit handlers kill the child. `--stop` calls the loopback-only
+`POST /api/shutdown` (pid-file kill fallback). **The API now serves the
+built UI itself** — one process, one port; SPA fallback via
+`setNotFoundHandler` (API misses stay JSON 404).
+
+**In-app configuration** (`settings/` + `routes/settings.ts` + Settings
+page): LLM provider (base URL/key/model) and Devin (key/org/ACU cap) are
+entered via forms with Test-connection probes; secrets encrypt into
+`data/settings.json` (`SecretStore` — Windows DPAPI via PowerShell stdin,
+AES-256-GCM + 0600 keyfile elsewhere). Every view is masked (org id →
+`abc•••xyz`); env vars keep precedence — env-managed groups are read-only
+(`ENV_MANAGED`). Changes apply live: `MutableProvider` swaps the LLM
+provider inside the shared reference; Devin creds mutate the `execConfig`
+the bridge reads per call; `setExecBackend` flips the default through
+`executions.setDefaultBackend`. `/api/executions/config` now reports the
+live backend, not the boot-time one.
+
+**First run**: `firstRun` flag seeds "My Workspace" on a truly empty DB —
+no fabricated progress; existing data untouched. `index.ts` merges stored
+settings under env precedence, writes `data/.server.pid`, handles
+SIGINT/SIGTERM.
+
+**Branding**: product is **Solo Hackathon OS** everywhere (brand, title,
+health marker `service: solo-hackathon-os`, seed text, worker
+objectives); "Base" remains only as the hackathon team name.
+
+New coverage: `settings.test.ts` (20 — masking, encrypted storage,
+live swap, env precedence, test probes, first-run preservation, SPA
+serving, shutdown hook, secret-store roundtrip) + `launcher.test.ts`
+(7 — version gate, real-socket port states, health wait, deps detection,
+graceful stop). Verified: 203/203 tests, typecheck + build clean.
+
+**Docs**: `docs/QUICKSTART.md` founder walkthrough; README quick-start,
+single-process architecture note, branding.

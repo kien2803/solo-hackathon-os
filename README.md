@@ -1,4 +1,4 @@
-# Base Solutions
+# Solo Hackathon OS
 
 A founder-centric **AI workforce workspace**. You are the Founder — an
 Orchestrator (Chief of Staff) plus six specialized agents (Product
@@ -6,8 +6,26 @@ Strategist, Innovation Researcher, Solution Architect, MVP Builder,
 Critic / Jury Reviewer, Debugger) produce **verifiable artifacts** in a
 shared workspace under your control. Built originally for **The Dreamer**
 hackathon track; now a general operating system for a one-person AI team.
+("Base" is the hackathon team name, not the product.)
 
 ## Status: Blueprint V1 complete (see `docs/BLUEPRINT_V1.md`)
+
+## Quick start (Windows 10/11)
+
+1. Install **Node.js 22.5+** (LTS) from nodejs.org — the only prerequisite.
+2. Double-click **`Start-Solo-Hackathon-OS.bat`**.
+3. First launch only: dependencies install and the UI builds automatically
+   (a few minutes — later launches reuse them).
+4. The app opens in your browser at `http://127.0.0.1:3210` inside a
+   ready-made **My Workspace** project — Demo Mode, no setup required.
+5. When you're ready: **Settings** → paste your AI provider keys and Devin
+   credentials — they take effect immediately, no restart.
+6. **`Stop-Solo-Hackathon-OS.bat`** (or closing the launcher window)
+   shuts everything down cleanly; `Create-Desktop-Shortcut.bat` pins a
+   desktop icon. Launching twice never starts a duplicate server.
+
+See `docs/QUICKSTART.md` for the founder walkthrough. Developers can keep
+using the terminal commands below — the launcher is additive.
 
 ## Features
 
@@ -239,10 +257,22 @@ docs/                     — blueprint, architecture, milestones, decisions
 ## Run
 
 ```bash
+# Founder path — one process, browser included:
+Start-Solo-Hackathon-OS.bat        # Windows one-click launcher
+node scripts/launch.mjs            # same launcher, any platform
+node scripts/launch.mjs --stop     # graceful shutdown
+
+# Developer path — separate watch-mode processes:
 npm install
-npm run dev:server   # API on http://127.0.0.1:3210
+npm run dev:server   # API on http://127.0.0.1:3210 (watch)
 npm run dev:web      # UI on http://localhost:5173 (proxies /api)
 ```
+
+In **launcher mode** the API server also serves the built UI, so a single
+process covers the whole app. Provider credentials can be entered in the
+**Settings** page — stored encrypted (Windows DPAPI / AES-256-GCM
+elsewhere) under `data/settings.json`, never returned to the browser.
+Environment variables still work and always win over stored settings.
 
 Environment (all `SHOS_*`, see `apps/server/src/config.ts`):
 - `SHOS_LLM_BASE_URL / SHOS_LLM_API_KEY / SHOS_LLM_MODEL` — real provider
@@ -260,7 +290,7 @@ Environment (all `SHOS_*`, see `apps/server/src/config.ts`):
 ## Verify
 
 ```bash
-npm test           # 176 tests: shared + server + web
+npm test           # 203 tests: shared + server + web
 npm run typecheck  # tsc across all packages
 npm run build      # production build of the web app
 npm run smoke      # live HTTP smoke against a booted server (demo backend)

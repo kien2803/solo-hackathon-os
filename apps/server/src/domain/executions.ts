@@ -69,7 +69,7 @@ function sandboxEnv(): Record<string, string> {
 }
 
 /**
- * ExecutionService — durable handoff between a Base Solutions task and
+ * ExecutionService — durable handoff between a Solo Hackathon OS task and
  * an external coding agent.
  *
  * Invariants preserved here:
@@ -118,6 +118,12 @@ export class ExecutionService {
    *  back to it when neither the request nor the project chooses one. */
   defaultBackendName(): string {
     return this.defaultBackend;
+  }
+
+  /** Settings screen: switch the default backend without a restart —
+   *  sessions already stamped keep their own backend either way. */
+  setDefaultBackend(name: string): void {
+    this.defaultBackend = name;
   }
 
   /** Whether a backend name resolves to a configured bridge — run-engine

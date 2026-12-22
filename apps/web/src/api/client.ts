@@ -213,6 +213,23 @@ export const api = {
       globalBudget: number | null; sessionCap: number | null; concurrencyLimit: number | null;
     };
   }>('/api/usage/devin'),
+
+  // Settings screen — masked config views only; secrets never come back.
+  getSettings: () => get<import('@shos/shared').SettingsView>('/api/settings'),
+  saveLlmSettings: (input: { baseUrl: string; model: string; apiKey?: string }) =>
+    put<import('@shos/shared').SettingsView>('/api/settings/llm', input),
+  clearLlmSettings: () => req<import('@shos/shared').SettingsView>('DELETE', '/api/settings/llm'),
+  saveDevinSettings: (input: {
+    apiKey?: string; orgId?: string; baseUrl?: string; maxAcu?: number | null;
+  }) => put<import('@shos/shared').SettingsView>('/api/settings/devin', input),
+  clearDevinSettings: () => req<import('@shos/shared').SettingsView>('DELETE', '/api/settings/devin'),
+  setExecBackend: (backend: string) =>
+    put<import('@shos/shared').SettingsView>('/api/settings/exec-backend', { backend }),
+  testLlmSettings: (input?: { baseUrl?: string; model?: string; apiKey?: string }) =>
+    post<import('@shos/shared').SettingsTestResult>('/api/settings/llm/test', input ?? {}),
+  testDevinSettings: (input?: { apiKey?: string; orgId?: string; baseUrl?: string }) =>
+    post<import('@shos/shared').SettingsTestResult>('/api/settings/devin/test', input ?? {}),
+  openDataDir: () => post<{ ok: boolean; dir: string }>('/api/settings/open-data-dir'),
 };
 
 /** Poll a run until it leaves 'running'. Runs are async since M9.1 —

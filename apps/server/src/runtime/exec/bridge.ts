@@ -177,7 +177,7 @@ export class OrcaBridge implements ExecutionBridge {
     //    session's provenance isolated.
     const runRes = await this.orca<{ run?: { id?: string } }>([
       'orchestration', 'run-create',
-      '--objective', `Base Solutions session ${input.sessionId}: ${input.title.slice(0, 120)}`,
+      '--objective', `Solo Hackathon OS session ${input.sessionId}: ${input.title.slice(0, 120)}`,
       '--json',
     ], this.cfg.dispatchTimeoutMs);
     const runId = runRes.run?.id ?? null;

@@ -15,6 +15,7 @@ import ChatPage from './pages/ChatPage';
 import TeamChatPage from './pages/TeamChatPage';
 import UsagePage from './pages/UsagePage';
 import StudioPage from './pages/StudioPage';
+import SettingsPage from './pages/SettingsPage';
 import NewProjectModal from './components/NewProjectModal';
 import SetupGuide from './components/SetupGuide';
 
@@ -30,6 +31,7 @@ const NAV = [
   { to: '/usage', label: 'Usage', icon: '◍' },
   { to: '/activity', label: 'Activity', icon: '◔' },
   { to: '/approvals', label: 'My Decisions', icon: '✓' },
+  { to: '/settings', label: 'Settings', icon: '⚙' },
 ];
 
 export default function App() {
@@ -52,7 +54,7 @@ export default function App() {
   return (
     <div className="layout">
       <aside className="sidebar">
-        <div className="brand">Base <span>Solutions</span><small>Build with your AI team</small></div>
+        <div className="brand">Solo <span>Hackathon OS</span><small>Build with your AI team</small></div>
         <nav aria-label="Main navigation">
           {NAV.map(n => (
             <NavLink key={n.to} to={n.to} end={n.to === '/'} className={({ isActive }) => isActive ? 'active' : ''}>
@@ -80,7 +82,7 @@ export default function App() {
       <main className="main">
         {demoBanner && (
           <div className="demo-notice" role="status">
-            <b>Demo Mode.</b> Output on this page is labelled sample data — no real AI work or credits are involved. <Link to="/agents">Set up a real provider →</Link>
+            <b>Demo Mode.</b> Output on this page is labelled sample data — no real AI work or credits are involved. <Link to="/settings">Set up a real provider →</Link>
           </div>
         )}
         {error && <div className="error-banner" role="alert"><span>{error}</span><button onClick={() => setError(null)}>Dismiss</button></div>}
@@ -117,6 +119,7 @@ export default function App() {
             <Route path="/activity" element={<ActivityPage />} />
             <Route path="/usage" element={<UsagePage />} />
             <Route path="/approvals" element={<ApprovalsPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
           </Routes>
         )}
       </main>

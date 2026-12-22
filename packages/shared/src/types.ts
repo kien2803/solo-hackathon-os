@@ -165,6 +165,39 @@ export interface ProviderCheckResult {
   message: string;
 }
 
+// ── Settings screen (desktop experience) ────────────────────────────────────
+// Masked, non-secret view of app-managed configuration — API keys and org
+// ids NEVER appear here. `source` tells the UI which fields env vars own.
+export interface SettingsView {
+  llm: {
+    configured: boolean;
+    source: 'env' | 'app' | null;
+    baseUrl: string | null;
+    model: string | null;
+    apiKeySet: boolean;
+  };
+  devin: {
+    configured: boolean;
+    source: 'env' | 'app' | null;
+    /** Masked (abc•••xyz) — never the raw id. */
+    orgIdMasked: string | null;
+    baseUrl: string;
+    maxAcu: number | null;
+    apiKeySet: boolean;
+  };
+  execBackend: {
+    value: string;
+    source: 'env' | 'app' | null;
+  };
+  dataDir: string;
+}
+
+export interface SettingsTestResult {
+  ok: boolean;
+  latencyMs?: number;
+  message: string;
+}
+
 // ── Evidence register (M7) ─────────────────────────────────────────────────
 // First-class records backing every claim the proposal makes. Agents record
 // entries as `unverified`; only a human can mark `verified` (and only with a

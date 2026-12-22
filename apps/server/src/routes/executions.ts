@@ -100,13 +100,18 @@ export function registerExecutionRoutes(app: FastifyInstance, s: Services): void
   // Surface the exec backend + verify allowlist so the UI can explain
   // what's available without leaking internals (credentials never leave
   // the server — only whether they're configured).
-  app.get('/api/executions/config', async () => ({
-    backend: s.bridge.name,
-    demo: s.bridge.isDemo,
-    // Every configured backend — the UI can offer real routing choices.
-    backends: [...s.bridges.values()].map(b => ({ name: b.name, demo: b.isDemo })),
-    verifyCommands: s.execConfig?.verifyCommands ?? [],
-    devinConfigured: Boolean(s.execConfig?.devinApiKey && s.execConfig?.devinOrgId),
-    devinMaxAcu: s.execConfig?.devinMaxAcu ?? null,
-  }));
+  app.get('/api/executions/config', async () => {
+    // The default backend can change at runtime (Settings) — resolve the
+    // bridge live, never report the boot-time one as current.
+    const active = s.bridges.get(s.execConfig.backend) ?? s.bridge;
+    return {
+      backend: s.execConfig.backend,
+      demo: active.isDemo,
+      // Every configured backend — the UI can offer real routing choices.
+      backends: [...s.bridges.values()].map(b => ({ name: b.name, demo: b.isDemo })),
+      verifyCommands: s.execConfig?.verifyCommands ?? [],
+      devinConfigured: Boolean(s.execConfig?.devinApiKey && s.execConfig?.devinOrgId),
+      devinMaxAcu: s.execConfig?.devinMaxAcu ?? null,
+    };
+  });
 }

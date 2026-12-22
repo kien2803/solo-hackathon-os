@@ -29,6 +29,8 @@ import type { ResearchProvider } from './runtime/research.js';
 import { resolveResearchProvider } from './runtime/research.js';
 import { UsageLedger } from './usage/ledger.js';
 import { BudgetGuard } from './usage/budget-guard.js';
+import { MutableProvider } from './runtime/providers/mutable.js';
+import { SettingsService } from './settings/settings.js';
 
 export interface Services {
   db: DatabaseSync;
@@ -59,6 +61,7 @@ export interface Services {
   runner: AgentRunner;
   usage: UsageLedger;
   budget: BudgetGuard;
+  settings: SettingsService;
 }
 
 const DEFAULT_EXEC: ExecConfig = {
@@ -87,6 +90,9 @@ export function buildServices(
     bridge?: ExecutionBridge; bridges?: Map<string, ExecutionBridge>;
     research?: ResearchProvider;
     skillsDir?: string;
+    /** Desktop experience: seed "My Workspace" on a truly empty database
+     *  (first launch). Off by default — tests opt in explicitly. */
+    firstRun?: boolean;
   } = {},
 ): Services {
   const events = new EventLog(db);
@@ -128,7 +134,9 @@ export function buildServices(
   const budget = new BudgetGuard(usage, db);
   const executions = new ExecutionService(
     db, events, artifacts, evidence, bridges, execCfg.backend, execCfg, usage, budget);
-  const resolvedProvider = provider ?? resolveProvider(llm);
+  // MutableProvider keeps one stable reference for every consumer so
+  // Settings can connect a real provider at runtime without a restart.
+  const resolvedProvider = new MutableProvider(provider ?? resolveProvider(llm));
 
   // Phase 1: load versioned skill packs, record them, seed default
   // assignments (agent pack + all shared packs). Skills may suggest tools;
@@ -168,11 +176,25 @@ export function buildServices(
   agents.seedIfEmpty();
   skills.seedAssignments(agents.list().map(a => a.id));
 
+  // Desktop first-run: a brand-new install gets a usable workspace
+  // immediately — empty project, no fabricated progress.
+  if (opts.firstRun && projects.list().length === 0) {
+    projects.create({
+      name: 'My Workspace',
+      description: 'Your default workspace — rename it or create a new project anytime.',
+    });
+  }
+
+  const settings = new SettingsService(
+    dataDir,
+    { provider: resolvedProvider, execConfig: execCfg, bridges, executions, events },
+  );
+
   return {
     db, events, agents, projects, tasks, artifacts, approvals, evidence,
     executions, workspace, runs, provider: resolvedProvider, bridge, bridges,
     repositories, research,
     execConfig: execCfg, skills, skillResolver, conversations,
-    board, handoffs, reporter, runner, usage, budget,
+    board, handoffs, reporter, runner, usage, budget, settings,
   };
 }

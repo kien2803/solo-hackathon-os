@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { useApp } from '../store/useApp';
 import { api } from '../api/client';
 import type { ProviderCheckResult, ProviderInfo } from '@shos/shared';
@@ -132,10 +132,11 @@ export default function SetupGuide({ onNewProject }: { onNewProject: () => void 
             <p>
               <b>Demo Mode is on.</b> The team produces clearly labelled sample
               output — fine for exploring, not real AI analysis. To use a real
-              model, set these on the server and restart it:
+              model, open <Link to="/settings">Settings</Link> and paste your
+              provider's Base URL, API key and model — it takes effect
+              immediately, no restart needed.
             </p>
-            <pre className="env-vars">SHOS_LLM_BASE_URL{'\n'}SHOS_LLM_API_KEY{'\n'}SHOS_LLM_MODEL</pre>
-            <p className="dim">Keys stay on the server — the browser never sees or stores them.</p>
+            <p className="dim">Keys are stored encrypted on this machine — the browser never sees them again.</p>
           </div>
         ) : provider ? (
           <p>

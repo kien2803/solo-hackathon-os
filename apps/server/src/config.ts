@@ -104,7 +104,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
       devinApiKey: env.SHOS_EXEC_DEVIN_API_KEY ?? null,
       devinOrgId: env.SHOS_EXEC_DEVIN_ORG_ID ?? null,
       devinBaseUrl: env.SHOS_EXEC_DEVIN_BASE_URL ?? 'https://api.devin.ai',
-      devinMaxAcu: env.SHOS_EXEC_DEVIN_MAX_ACU != null
+      devinMaxAcu: env.SHOS_EXEC_DEVIN_MAX_ACU
         ? Number(env.SHOS_EXEC_DEVIN_MAX_ACU) : null,
     },
     search: {

@@ -96,24 +96,28 @@ export class DemoProvider implements LLMProvider {
     const decompose = parseDecompose(messages);
     if (decompose) {
       const usable = (id: string) => decompose.agents.includes(id) ? id : 'human';
+      // Titles must stay under the plan validator's 200-char cap — the full
+      // goal can be paragraphs long; clamp the echoed portion, not the plan.
+      const shortGoal = decompose.goal.length > 120
+        ? `${decompose.goal.slice(0, 117)}…` : decompose.goal;
       const plan = {
         tasks: [
           {
-            title: `Research problem: ${decompose.goal}`,
+            title: `Research problem: ${shortGoal}`,
             description: `[DEMO] Investigate the problem space for "${decompose.goal}" and produce research/problem-brief.md.`,
             agent: usable('research'),
             dependencies: [],
             acceptanceCriteria: ['problem brief exists with labelled assumptions'],
           },
           {
-            title: `Design solution: ${decompose.goal}`,
+            title: `Design solution: ${shortGoal}`,
             description: `[DEMO] Design the smallest credible system; produce architecture/solution-architecture.md.`,
             agent: usable('architect'),
             dependencies: [0],
             acceptanceCriteria: ['architecture document exists with MVP scope'],
           },
           {
-            title: `Plan MVP build: ${decompose.goal}`,
+            title: `Plan MVP build: ${shortGoal}`,
             description: `[DEMO] Turn the design into vertical slices and coding prompts; produce implementation/mvp-build-plan.md.`,
             agent: usable('builder'),
             dependencies: [0, 1],

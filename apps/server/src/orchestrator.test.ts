@@ -94,6 +94,18 @@ describe('POST /api/projects/:id/decompose', () => {
     expect(tasks[0].description).toContain('proposed by orchestrator');
   });
 
+  it('proposes a valid plan even for a very long goal — titles stay in bounds', async () => {
+    // The demo provider echoes the goal inside each proposed title; an
+    // unclamped echo overruns MAX_TITLE_CHARS → BAD_PLAN (regression).
+    const longGoal = 'Build a realistic MVP: ' + 'detailed requirements '.repeat(30);
+    const p = await createProject(longGoal);
+    const res = await call('POST', `/api/projects/${p.id}/decompose`, { goal: longGoal });
+    expect(res.status).toBe(201);
+    for (const t of (res.body.plan.tasks as { title: string }[])) {
+      expect(t.title.length).toBeLessThanOrEqual(200);
+    }
+  });
+
   it('is idempotent for a pending proposal on the same goal', async () => {
     const p = await createProject('same goal');
     const first = (await call('POST', `/api/projects/${p.id}/decompose`, { goal: 'same goal' })).body;

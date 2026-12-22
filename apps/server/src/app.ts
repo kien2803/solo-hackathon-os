@@ -112,6 +112,7 @@ export function buildApp(
     // Stop run loops BEFORE closing the DB — a poll against a closed
     // database is noise, not a failure (a restarted instance re-attaches).
     services.runner.stop();
+    services.appRunner.stopAll();
     db.close();
   });
   return app;

@@ -3,7 +3,7 @@ import type {
   ApprovalRequest, WorkspaceFile, TaskStatus, AgentRun, ProviderInfo, ProviderCheckResult, TraceStep,
   EvidenceItem, EvidenceKind, EvidenceStatus, ExecutionSession,
   Conversation, ConversationMessage, TeamMessage, AgentHandoff,
-  UsageRecord, BudgetPolicy,
+  UsageRecord, BudgetPolicy, ProjectAppStatus,
 } from '@shos/shared';
 
 export class ApiError extends Error {
@@ -39,8 +39,11 @@ export const api = {
   getProject: (id: string) => get<Project>(`/api/projects/${id}`),
   createProject: (input: { name: string; description?: string; goal?: string }) =>
     post<Project>('/api/projects', input),
-  updateProject: (id: string, changes: Partial<Pick<Project, 'name' | 'description' | 'goal' | 'status' | 'execBackend'>>) =>
+  updateProject: (id: string, changes: Partial<Pick<Project, 'name' | 'description' | 'goal' | 'status' | 'execBackend' | 'appUrl'>>) =>
     patch<Project>(`/api/projects/${id}`, changes),
+  projectApp: (id: string) => get<ProjectAppStatus>(`/api/projects/${id}/app`),
+  startProjectApp: (id: string) => post<ProjectAppStatus>(`/api/projects/${id}/app/start`),
+  stopProjectApp: (id: string) => post<ProjectAppStatus>(`/api/projects/${id}/app/stop`),
 
   // tasks
   listTasks: (projectId: string) => get<AgentTask[]>(`/api/projects/${projectId}/tasks`),

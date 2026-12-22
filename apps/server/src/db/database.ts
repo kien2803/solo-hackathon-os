@@ -488,6 +488,16 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       CREATE INDEX idx_sessions_remote_pending ON execution_sessions(remote_pending);
     `,
   },
+  {
+    version: 17,
+    // Per-project app preview: the URL the Dashboard iframes for
+    // "Run app". The AppRunner fills it when it spawns a dev server from
+    // workspaces/<id>/app; the founder can also set it by hand for an app
+    // already running elsewhere (e.g. a manually started Vite port).
+    sql: `
+      ALTER TABLE projects ADD COLUMN app_url TEXT NOT NULL DEFAULT '';
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

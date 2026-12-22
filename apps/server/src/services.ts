@@ -19,6 +19,7 @@ import { EvidenceService } from './domain/evidence.js';
 import { ExecutionService } from './domain/executions.js';
 import { RepositoryRegistry } from './domain/repositories.js';
 import { RunService } from './domain/runs.js';
+import { AppRunner } from './domain/app-runner.js';
 import { WorkspaceManager } from './workspace/workspace.js';
 import { AgentRunner } from './runtime/engine.js';
 import { resolveProvider } from './runtime/providers/index.js';
@@ -44,6 +45,7 @@ export interface Services {
   executions: ExecutionService;
   workspace: WorkspaceManager;
   runs: RunService;
+  appRunner: AppRunner;
   provider: LLMProvider;
   /** The configured default backend's bridge — sessions may run on any
    *  configured bridge; per-session routing goes through executions. */
@@ -112,6 +114,9 @@ export function buildServices(
   const approvals = new ApprovalManager(db, events);
   const evidence = new EvidenceService(db, events);
   const runs = new RunService(db, events, workspace);
+  // App preview: spawns the project's own dev server
+  // (workspaces/<id>/app, `npm run dev`) so the Dashboard can iframe it.
+  const appRunner = new AppRunner(projects, workspace, events, path.join(dataDir, 'logs'));
   const execCfg = opts.exec ?? DEFAULT_EXEC;
   const searchCfg = opts.search ?? DEFAULT_SEARCH;
   // Phase 7: every configured backend gets a bridge — sessions dispatch,
@@ -194,7 +199,7 @@ export function buildServices(
 
   return {
     db, events, agents, projects, tasks, artifacts, approvals, evidence,
-    executions, workspace, runs, provider: resolvedProvider, bridge, bridges,
+    executions, workspace, runs, appRunner, provider: resolvedProvider, bridge, bridges,
     repositories, research,
     execConfig: execCfg, skills, skillResolver, conversations,
     board, handoffs, reporter, runner, usage, budget, settings,

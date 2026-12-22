@@ -78,6 +78,12 @@ export default function Dashboard() {
   const [usageRecords, setUsageRecords] = useState<import('@shos/shared').UsageRecord[]>([]);
   const [repoForm, setRepoForm] = useState({ name: '', kind: 'git_remote' as 'local_path' | 'git_remote', locator: '' });
   const [setupErr, setSetupErr] = useState('');
+  // App preview — the project's own running app, iframed below.
+  const [appStatus, setAppStatus] = useState<import('@shos/shared').ProjectAppStatus | null>(null);
+  const [appBusy, setAppBusy] = useState(false);
+  const [appErr, setAppErr] = useState('');
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [appUrlDraft, setAppUrlDraft] = useState('');
 
   const loadSetup = () => {
     if (!currentProjectId) return;
@@ -85,6 +91,7 @@ export default function Dashboard() {
     api.execConfig().then(setExecCfg).catch(() => {});
     api.agentUsage(currentProjectId).then(setAgentUsage).catch(() => {});
     api.projectUsage(currentProjectId).then(u => setUsageRecords(u.records)).catch(() => {});
+    api.projectApp(currentProjectId).then(setAppStatus).catch(() => setAppStatus(null));
   };
 
   useEffect(() => {
@@ -92,6 +99,25 @@ export default function Dashboard() {
     loadSetup();
   }, [currentProjectId]);
   const project = projects.find(p => p.id === currentProjectId);
+
+  // Keep the app-URL field in sync with the project (e.g. after the
+  // server spawns a dev server and persists the port it picked).
+  useEffect(() => {
+    setAppUrlDraft(project?.appUrl ?? '');
+    setPreviewOpen(false);
+  }, [currentProjectId, project?.appUrl]);
+
+  const runApp = async () => {
+    if (!project) return;
+    setAppBusy(true); setAppErr('');
+    try {
+      const st = await api.startProjectApp(project.id);
+      setAppStatus(st);
+      if (st.running) setPreviewOpen(true);
+      refreshProject();
+    } catch (err) { setAppErr(friendlyError(err)); }
+    finally { setAppBusy(false); }
+  };
 
   const stats = useMemo(() => {
     const by = (s: TaskStatus) => tasks.filter(t => t.status === s).length;
@@ -379,6 +405,49 @@ export default function Dashboard() {
               } catch (err) { setSetupErr(friendlyError(err)); }
             }}>register</button>
         </div>
+      </div>
+
+      <div className="card mt">
+        <div className="section-heading">
+          <div><div className="eyebrow">APP PREVIEW</div><h2>Run the app</h2></div>
+          <span className={`badge ${appStatus?.running ? 'completed' : 'pending'}`}>
+            {appStatus == null ? '…' : appStatus.running ? 'running' : appStatus.hasApp ? 'ready' : 'no app yet'}
+          </span>
+        </div>
+        <div className="dim" style={{ marginBottom: 8 }}>
+          Opens the project's own app right here — the dev server starts from the project workspace.
+          {appStatus && !appStatus.hasApp && ' Nothing to run yet: the workspace needs an app/ folder with a package.json, or set the URL of an app already running below.'}
+        </div>
+        <div className="toolbar">
+          <label className="dim">app url</label>
+          <input value={appUrlDraft} placeholder="http://127.0.0.1:5174" style={{ flex: 1 }}
+            onChange={e => setAppUrlDraft(e.target.value)} />
+          {appUrlDraft !== (project?.appUrl ?? '') && (
+            <button className="ghost" disabled={appBusy} onClick={async () => {
+              try {
+                await api.updateProject(project!.id, { appUrl: appUrlDraft.trim() });
+                await refreshProject(); setAppErr(''); loadSetup();
+              } catch (err) { setAppErr(friendlyError(err)); }
+            }}>save</button>
+          )}
+          <button className="primary" disabled={appBusy || !project}
+            onClick={appStatus?.running ? () => setPreviewOpen(o => !o) : runApp}>
+            {appBusy ? 'Starting…' : appStatus?.running ? (previewOpen ? 'Hide preview' : 'Show preview') : 'Run app'}
+          </button>
+          {appStatus?.managed && (
+            <button className="ghost" disabled={appBusy} onClick={async () => {
+              setAppBusy(true); setAppErr('');
+              try { setAppStatus(await api.stopProjectApp(project!.id)); setPreviewOpen(false); }
+              catch (err) { setAppErr(friendlyError(err)); }
+              finally { setAppBusy(false); }
+            }}>Stop</button>
+          )}
+          {appStatus?.url && <a href={appStatus.url} target="_blank" rel="noreferrer">open in new tab ↗</a>}
+        </div>
+        {appErr && <div className="error-banner">{appErr}</div>}
+        {previewOpen && appStatus?.running && appStatus.url && (
+          <iframe className="app-preview" src={appStatus.url} title={`${project.name} app`} />
+        )}
       </div>
 
       <div className="grid cols-2 mt overview-secondary-grid">

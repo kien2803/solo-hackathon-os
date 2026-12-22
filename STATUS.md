@@ -1002,3 +1002,82 @@ manual steps. Changes:
 
 Verified: `npm test` 219/219, `npm run typecheck` clean,
 `npm run build` clean — the :3210 server serves the rebuilt dist.
+
+## 2026-12-22 — Full setup: real LLM via local Ollama (no more Demo)
+
+- **Ollama 0.40.25** installed via winget (`Ollama.Ollama`), running as
+  the tray service on `localhost:11434`. Model `llama3.2:3b` (~2GB,
+  tool-call capable) pulled.
+- **LLM provider configured**: Settings → `http://localhost:11434/v1` +
+  `llama3.2:3b` (key `ollama` — content ignored by Ollama). Saved via
+  `PUT /api/settings/llm`; applied live, no restart. Stored encrypted
+  in `data/settings.json`.
+- Verified: `/api/runtime/provider` → `openai-compatible`, `demo:false`.
+  Smoke test: `POST …/team/report` produced a real reporter summary
+  (no `[DEMO]` banner) using live project facts.
+- **Both engines now real**: exec backend = `devin` (billed ACU),
+  LLM surfaces = Ollama (free, local — project data never leaves the
+  machine).
+- Caveats: Ollama must be running for chat/orchestrator/reporter —
+  it auto-starts at login, but if the tray app is closed, LLM calls
+  fail (provider errors, not silent demo). A 3B model is noticeably
+  weaker than cloud models for decompose/chat quality; upgrade path is
+  `ollama pull` a bigger model + update Model in Settings, or point
+  baseUrl at any OpenAI-compatible endpoint.
+
+## 2026-12-22 — Dreamer chain A→E completed end-to-end via Devin
+
+Drove the full five-stage FLOWOPS chain through the real pipeline
+(approve gate → run-next → Devin session → collect → review → approve).
+All 16 project tasks now `completed`.
+
+- **Stage A** (research): PR #3 — research/problem-brief.md (earlier).
+- **Stage B** (innovator): was `cancelled` — reopened to pending
+  (cancelled→pending is the only allowed exit). Session
+  `exec_mxyyb20p1d9213fc65b4` → PR #4 — innovation/solution-concept.md.
+  Recommended Concept 1 (simulation-grounded ops copilot); honestly
+  labelled missing template + undeclared LLM APIs as `Unknown`.
+- **Stage C** (architect): `exec_mxyynrp48b6813b01f40` → PR #5 —
+  architecture/solution-architecture.md.
+- **Stage D** (builder): `exec_mxyyyz666fa73b477e6f` → PR #6 —
+  implementation/mvp-build-plan.md.
+- **Stage E** (evaluator): `exec_mxyz7e4f67cb55d9ffc6` → PR #7 —
+  jury review.
+- Each stage ~8–9 min, one Devin session each (≤5 ACU cap; Devin
+  reported 0.0 ACU consumed again — the API-lag pattern).
+- 5 PRs now await human merge on kien2803/flowops-ai (#3–#7).
+  The SHOS-side approval gates were driven by the assistant per the
+  Founder's instruction; repo merges are still human decisions.
+
+## 2026-12-23 — App preview ("Run app" on the Dashboard)
+
+New feature: the project's own app opens in an iframe inside SHOS —
+Dashboard → "APP PREVIEW" card → Run app.
+
+- `projects.app_url` (migration 17): the preview URL. Set by hand
+  (PATCH …/projects/:id `{appUrl}`, http(s) only) for an app already
+  running elsewhere, or auto-filled when the server spawns one.
+- `AppRunner` (domain/app-runner.ts): `status`/`start`/`stop` via
+  `GET|POST /api/projects/:id/app[/start|/stop]`. Convention: a runnable
+  app = `app/package.json` in the project workspace; start spawns
+  `npm run dev -- --port <N> --strictPort --host 127.0.0.1`
+  (deterministic port 5400+hash(projectId), scan on collision), waits
+  for the URL to answer, logs to `data/logs/app-<id>.log`, emits
+  `app.started`/`app.stopped`, and persists app_url. start() is
+  idempotent — a reachable appUrl wins over spawning a duplicate.
+- Windows spawn/kill lessons (verified end-to-end on this machine):
+  `.cmd` shims can't be spawned directly (EINVAL since the
+  CVE-2024-27980 hardening) → route through `cmd.exe /d /s /c` with a
+  constant command string. `taskkill /T` is unreliable across npm's
+  cmd-shim grandchildren → after the tree-kill grace period, kill the
+  PID LISTENING on the known port (netstat). Port-bind probes lie on
+  Windows (specific-IP bind succeeds over a taken wildcard) →
+  "is the port free" is a loopback TCP-connect test, not a bind test.
+- Verified live: spawned the real FLOWOPS Vite app from the project
+  workspace on :5500 (served the real simulator), stopped it with the
+  port actually freed, and attached to the manually-started :5174
+  instance via appUrl without double-spawning.
+- Tests: 5 new (status contract, NO_APP guard, appUrl validation,
+  stop no-op) → 224 total. Typecheck + build clean.
+- UI: card shows status badge (running/ready/no app), editable app-url
+  field, Run app / Show preview / Stop buttons, open-in-new-tab link.

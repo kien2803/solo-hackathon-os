@@ -32,7 +32,7 @@ import { useApp } from './useApp';
 const mocked = api as unknown as Record<string, ReturnType<typeof vi.fn>>;
 
 const project = (id: string, name = id): Project => ({
-  id, name, description: '', goal: '', status: 'active', execBackend: '',
+  id, name, description: '', goal: '', status: 'active', execBackend: '', appUrl: '',
   createdAt: '2025-01-01T00:00:00Z', updatedAt: '2025-01-01T00:00:00Z',
 });
 

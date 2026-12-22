@@ -30,8 +30,26 @@ export interface Project {
   status: 'active' | 'paused' | 'archived';
   /** Per-project execution routing override; '' = use the global backend. */
   execBackend: string;
+  /** URL the Dashboard previews when the founder presses "Run app".
+   *  '' = unset — the AppRunner fills it when it spawns a dev server
+   *  from workspaces/<id>/app, or the founder sets it by hand. */
+  appUrl: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ProjectAppStatus {
+  /** A runnable app exists — app/package.json in the project workspace
+   *  or a configured appUrl. */
+  hasApp: boolean;
+  /** Effective preview URL; '' when nothing is configured or spawned yet. */
+  url: string;
+  /** Something answers at url right now (managed or external). */
+  running: boolean;
+  /** The API spawned the dev server (stoppable via /app/stop). */
+  managed: boolean;
+  /** A start() call is in flight for this project. */
+  busy: boolean;
 }
 
 export interface AgentTask {

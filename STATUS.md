@@ -2,7 +2,56 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-23 (FLOWOPS project deleted; GitHub repo pending founder auth)
+> Last updated: 2026-12-23 (Roadmap V2 fully implemented — R1–R4)
+
+## 2026-12-23 — Roadmap V2 complete: R2 + R3 + R4 implemented
+
+"Full implement" of the remaining roadmap phases. One commit; verified
+243 tests green (21 shared + 218 server + 4 web), typecheck + build clean.
+
+**R2 — Agent Intelligence:**
+- `buildDecomposeMessages` now sends the roster WITH lanes (`roster:`),
+  existing tasks + artifact paths — the planner extends work instead of
+  duplicating it. New optional `rationale` field per proposed task —
+  surfaced in the plan approval description and materialized task
+  descriptions. (`agents:` stays a plain id array — DemoProvider parses
+  it; this broke one e2e test until fixed.)
+- New `POST /api/tasks/:id/quality-review` — synchronous Evaluator pass:
+  one metered call scores the task's real linked artifacts (score 1–5,
+  per-criterion met/partial/unmet, weaknesses, recommendation). Verdict
+  recorded as `unverified` evidence + board note — advisory only.
+- All 7 agent skill packs → v1.1.0: each adds a "Your lane" boundary,
+  an output contract, and concrete handoff triggers (who to hand to,
+  when, with what). `SkillRegistry.load()` now re-points stale
+  `skillId@version` assignments to the loaded pack — the versioned
+  upgrade path that was missing.
+
+**R3 — Professional Workspace:**
+- `ExecPullRequest.checkStatus` — CI rollup via `gh pr view --json
+  statusCheckRollup` (FAILURE > PENDING > SUCCESS); Studio shows a CI
+  badge per PR.
+- `GET /api/executions/:id/diff` — the collected `.diff` artifact,
+  404 until collect produces one. Studio "Code changes" prefers the
+  real patch over the remote's summary.
+- Studio task view: run history (status/engine/iterations/artifacts) +
+  "Evaluator quality review" button + verdict card.
+- Workspace page: artifact version history line under the file path.
+
+**R4 — Autonomous Operations:**
+- New `AdvisorService` — deterministic anomaly scan (no LLM): failed/
+  retry-exhausted tasks, failed/stalled/uncollected/remote-pending
+  sessions, pending approvals blocking, ready-but-idle tasks, paused
+  agents holding work. Severity-ranked, each with a suggestedAction —
+  it proposes, the Founder disposes; nothing self-executes.
+- `GET /api/projects/:id/advisories` (pure read) +
+  `POST .../advisories/broadcast` (posts findings to the team board in
+  the orchestrator's voice — deduped by advisory-set fingerprint).
+- Command Center "WATCH" card lists advisories with links to the
+  relevant surface.
+
+New test file `roadmap.test.ts` — 11 tests covering rationale flow,
+quality-review (incl. BAD_EVAL rejection), advisory detection +
+broadcast dedupe + purity, diff endpoint honesty.
 
 ## 2026-12-23 — Roadmap V2 + Phase R1 (Reliability) implemented
 

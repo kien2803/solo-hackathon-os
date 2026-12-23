@@ -108,7 +108,35 @@ export class SkillRegistry {
         }
       }
     }
+    this.repointStaleAssignments();
     return [...this.packs.values()];
+  }
+
+  /** Versioned upgrade path: assignments pin `skillId@version`, so when a
+   *  pack ships a new version the old assignment dangles (the pack id no
+   *  longer exists → the agent silently falls back to the legacy prompt).
+   *  Re-point each dangling assignment to the loaded pack with the same
+   *  skillId; record the move as a warning so it's visible. */
+  private repointStaleAssignments(): void {
+    const bySkillId = new Map<string, string>();
+    for (const pack of this.packs.values()) {
+      bySkillId.set(pack.skill.skillId, pack.skill.id);
+    }
+    const rows = this.db.prepare(
+      'SELECT agent_id, skill_id FROM agent_skill_assignments',
+    ).all() as { agent_id: string; skill_id: string }[];
+    const stmt = this.db.prepare(
+      'UPDATE agent_skill_assignments SET skill_id = ? WHERE agent_id = ? AND skill_id = ?');
+    for (const r of rows) {
+      if (this.packs.has(r.skill_id)) continue;
+      const base = r.skill_id.split('@')[0];
+      const target = bySkillId.get(base);
+      if (target && target !== r.skill_id) {
+        stmt.run(target, r.agent_id, r.skill_id);
+        this.loadWarnings.push(
+          `assignment ${r.agent_id} → ${r.skill_id} repointed to ${target}`);
+      }
+    }
   }
 
   /** First-boot seeding: each agent gets its same-named pack plus every

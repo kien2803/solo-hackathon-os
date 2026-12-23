@@ -5,7 +5,7 @@ import { api, pollRun, ApiError } from '../api/client';
 import { engineLabel, friendlyError, nextActionTitle, runStatusLabel, sessionStatusLabel } from '../labels';
 import { runNextWithConfirm } from '../run-helpers';
 import { deriveNextAction } from '@shos/shared';
-import type { AgentRun, ExecutionSession, ProviderInfo } from '@shos/shared';
+import type { Advisory, AgentRun, ExecutionSession, ProviderInfo } from '@shos/shared';
 
 // M13 — one screen to operate the whole AI team: the next best action,
 // pending decisions, live runs and external execution sessions, agent
@@ -19,6 +19,7 @@ export default function CommandCenter() {
     executions, refreshProject, setError,
   } = useApp();
   const [runs, setRuns] = useState<AgentRun[]>([]);
+  const [advisories, setAdvisories] = useState<Advisory[]>([]);
   const [provider, setProvider] = useState<ProviderInfo | null>(null);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
@@ -32,6 +33,11 @@ export default function CommandCenter() {
   useEffect(() => {
     if (project) api.projectRuns(project.id).then(setRuns).catch(() => {});
   }, [currentProjectId, tasks.length]);
+  // R4: the advisor's anomaly scan — refreshed alongside run state.
+  useEffect(() => {
+    if (project) api.advisories(project.id)
+      .then(r => setAdvisories(r.advisories)).catch(() => {});
+  }, [currentProjectId, tasks.length, approvals.length, executions.length]);
 
   const nextAction = deriveNextAction({
     tasks, approvals, artifacts,
@@ -130,6 +136,34 @@ export default function CommandCenter() {
         {nextAction.kind === 'review_decisions' && <Link className="button-link primary" to="/approvals">Review decisions</Link>}
         {nextAction.kind === 'inspect_failures' && <Link className="button-link primary" to="/tasks">Open tasks</Link>}
       </section>
+
+      {advisories.length > 0 && (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <div className="section-heading">
+            <div><div className="eyebrow">WATCH — the advisor found {advisories.length} thing(s)</div></div>
+            <button disabled={busy === 'broadcast'} onClick={() => act('broadcast', async () => {
+              const r = await api.broadcastAdvisories(project!.id);
+              setMessage(r.posted
+                ? 'Advisor findings posted to the team board.'
+                : 'Board is already up to date with these findings.');
+            })}>{busy === 'broadcast' ? 'Posting…' : 'Report to team board'}</button>
+          </div>
+          {advisories.slice(0, 6).map(a => (
+            <div className="list-row" key={a.id}>
+              <span className={`badge ${a.severity === 'critical' ? 'failed' : a.severity === 'warning' ? 'needs_approval' : ''}`}>
+                {a.severity}
+              </span>
+              <span className="grow">
+                {a.title}
+                <div className="dim" style={{ fontSize: 12 }}>{a.suggestedAction}</div>
+              </span>
+              {a.refs.sessionId && <Link to={`/studio?session=${a.refs.sessionId}`}>Open</Link>}
+              {a.refs.taskId && !a.refs.sessionId && <Link to="/tasks">Open</Link>}
+              {a.refs.approvalId && <Link to="/approvals">Review</Link>}
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="eyebrow">NEW WORK</div>

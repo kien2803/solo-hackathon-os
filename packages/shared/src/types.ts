@@ -139,6 +139,17 @@ export interface WorkspaceFile {
 
 export type RunStatus = 'running' | 'completed' | 'failed' | 'timeout';
 
+/** Evaluator's scored verdict over a task's real artifacts — the
+ *  synchronous quality-review path (advisory; recorded as unverified
+ *  evidence, never an auto-decision). */
+export interface QualityVerdict {
+  score: number; // 1–5
+  criteria: { criterion: string; verdict: 'met' | 'partial' | 'unmet'; note: string }[];
+  weaknesses: string[];
+  recommendation: 'approve' | 'request_changes' | 'escalate';
+  summary: string;
+}
+
 export interface AgentRun {
   id: string;
   projectId: string;
@@ -271,6 +282,9 @@ export interface ExecPullRequest {
   additions?: number;
   deletions?: number;
   changedFiles?: number;
+  /** CI rollup from `gh pr view --json statusCheckRollup`:
+   *  'SUCCESS' | 'FAILURE' | 'PENDING' | '' (no checks configured). */
+  checkStatus?: string;
 }
 
 export interface ExecutionSession {
@@ -444,6 +458,35 @@ export interface TeamDiscussStatus {
   /** A group discussion is generating messages right now. */
   running: boolean;
   topic: string;
+}
+
+// ── Advisories (R4 — autonomous operations) ─────────────────────────────────
+// Deterministic anomaly detection over live project state. Advisories are
+// computed, never executed — each names a suggested action, but only the
+// Founder can take it (approval authority is unchanged).
+
+export type AdvisorySeverity = 'critical' | 'warning' | 'info';
+
+export type AdvisoryKind =
+  | 'failed_task'          // task in 'failed' — retry or escalate
+  | 'retry_exhausted'      // task failed ≥ retry cap — escalate to debugger
+  | 'failed_session'       // execution session failed — has remoteStatusDetail
+  | 'stalled_session'      // dispatched/running beyond the stale threshold
+  | 'uncollected_session'  // awaiting_collection — result sitting unreviewed
+  | 'remote_pending'       // cancelled but backend may still be running ($)
+  | 'pending_approval'     // decisions blocking the team
+  | 'ready_task'           // pending task, deps met, nobody running it
+  | 'paused_agent';        // agent paused while holding pending work
+
+export interface Advisory {
+  id: string;
+  severity: AdvisorySeverity;
+  kind: AdvisoryKind;
+  title: string;
+  detail: string;
+  refs: { taskId?: string; sessionId?: string; approvalId?: string; agentId?: string };
+  /** What the Founder could do — phrased as a suggestion, never auto-run. */
+  suggestedAction: string;
 }
 
 export interface TeamMessage {

@@ -218,7 +218,12 @@ export function registerWorkflowRoutes(app: FastifyInstance, s: Services): void 
       { projectId, agentId: 'agent:orchestrator' },
       // Founder kicked this off from the UI — interactive; a task plan is
       // bounded JSON, never needs an open-ended completion.
-      { messages: buildDecomposeMessages(project, goal, agents), maxTokens: 1500, priority: 'interactive' },
+      { messages: buildDecomposeMessages(project, goal, agents, {
+        // The planner sees what's already done/in-flight so it extends the
+        // work instead of re-proposing it.
+        tasks: s.tasks.list(projectId),
+        artifacts: s.artifacts.list(projectId),
+      }), maxTokens: 1500, priority: 'interactive' },
     );
     const proposal = parsePlanProposal(resp.content, agents, goal);
     const approval = s.approvals.requestPlanProposal(
@@ -227,6 +232,16 @@ export function registerWorkflowRoutes(app: FastifyInstance, s: Services): void 
     reply.code(201);
     return { approval, plan: proposal };
   });
+
+  // R4: autonomous operations — the advisor scans live state and reports
+  // anomalies + idle-but-ready work. GET is a pure read; POST broadcasts
+  // the findings to the team board in the orchestrator's voice. Neither
+  // executes anything — the Founder still takes every action.
+  app.get('/api/projects/:id/advisories', async req =>
+    ({ advisories: s.advisor.scan((req.params as { id: string }).id) }));
+
+  app.post('/api/projects/:id/advisories/broadcast', async req =>
+    s.advisor.broadcast((req.params as { id: string }).id));
 
   // M6: deterministic progress report — computed from real tasks,
   // approvals, artifacts and runs, then written/versioned as the

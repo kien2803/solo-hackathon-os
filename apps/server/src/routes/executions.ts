@@ -72,6 +72,21 @@ export function registerExecutionRoutes(app: FastifyInstance, s: Services): void
   app.post('/api/executions/:id/cancel', async req =>
     s.executions.cancel((req.params as { id: string }).id, 'human'));
 
+  // R3: the real unified diff collected for this session (gh pr diff →
+  // implementation/exec/<id>.diff artifact). 404 until a diff exists —
+  // honest absence, not an empty fake.
+  app.get('/api/executions/:id/diff', async req => {
+    const session = s.executions.get((req.params as { id: string }).id);
+    const path = `implementation/exec/${session.id}.diff`;
+    try {
+      const content = s.workspace.readFile(session.projectId, path);
+      return { path, content };
+    } catch {
+      throw new DomainError('NOT_FOUND',
+        `no diff artifact for session ${session.id} — collect it first`, 404);
+    }
+  });
+
   // Follow-up instruction into a live Devin session (billed backend only —
   // other bridges reject with a clear error).
   app.post('/api/executions/:id/message', {

@@ -1,6 +1,6 @@
 {
   "skillId": "orchestrator",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "kind": "agent",
   "description": "Chief of Staff: turn an approved goal into a dependency-aware plan, route work, surface decisions, report progress.",
   "activation": "tasks assigned to the orchestrator agent",

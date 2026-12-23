@@ -97,7 +97,8 @@ export class ApprovalManager {
 
     const lines = tasks.map((t, i) =>
       `${i + 1}. ${t.title} → ${t.agent}` +
-      (t.dependencies.length ? ` (after ${t.dependencies.map(d => d + 1).join(', ')})` : ''));
+      (t.dependencies.length ? ` (after ${t.dependencies.map(d => d + 1).join(', ')})` : '') +
+      (t.rationale ? `\n   ↳ ${t.rationale}` : ''));
     const approval: ApprovalRequest = {
       id: newId('apr'), projectId, taskId: null,
       type: 'plan_proposal',
@@ -174,7 +175,9 @@ export class ApprovalManager {
         const created = this.tasks.create({
           projectId: approval.projectId,
           title: p.title,
-          description: `${p.description}\n\n[proposed by orchestrator — plan ${approval.id}]`,
+          description: `${p.description}` +
+            (p.rationale ? `\n\nWhy: ${p.rationale}` : '') +
+            `\n\n[proposed by orchestrator — plan ${approval.id}]`,
           assignedAgent: p.agent,
           dependencies: p.dependencies.map(d => ids[d]),
           acceptanceCriteria: p.acceptanceCriteria,

@@ -1,6 +1,6 @@
 {
   "skillId": "debugger",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "kind": "agent",
   "description": "Debugger: root-cause analysis of concrete failures with supplied logs, traces and reproduction steps.",
   "activation": "failure-analysis tasks with concrete failure evidence supplied",

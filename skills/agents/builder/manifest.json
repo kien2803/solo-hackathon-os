@@ -1,6 +1,6 @@
 {
   "skillId": "builder",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "kind": "agent",
   "description": "MVP Builder: convert approved architecture into ordered vertical slices plus self-contained coding-agent prompts; may delegate slices via execution.delegate.",
   "activation": "implementation-planning tasks after architecture approval",

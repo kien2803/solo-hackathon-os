@@ -5,7 +5,7 @@ import { engineLabel, friendlyError, sessionStatusLabel, taskStatusLabel } from 
 import { useApp } from '../store/useApp';
 import AgentInspector from '../components/AgentInspector';
 import DiffViewer from '../components/DiffViewer';
-import type { AgentTask, ExecutionSession } from '@shos/shared';
+import type { AgentRun, AgentTask, ExecutionSession, QualityVerdict } from '@shos/shared';
 
 // Professional Workspace (Blueprint §3.6): three panels — navigation
 // (tasks + sessions), a detail/center workbench, and a right inspector
@@ -17,6 +17,9 @@ export default function StudioPage() {
   const { currentProjectId, tasks, executions, agents, refreshProject } = useApp();
   const [sel, setSel] = useState<Sel | null>(null);
   const [session, setSession] = useState<ExecutionSession | null>(null);
+  const [sessionDiff, setSessionDiff] = useState<string | null>(null);
+  const [taskRuns, setTaskRuns] = useState<AgentRun[]>([]);
+  const [verdict, setVerdict] = useState<QualityVerdict | null>(null);
   const [sessionTab, setSessionTab] = useState<'summary' | 'changes' | 'checks' | 'technical'>('summary');
   const [verifyCmds, setVerifyCmds] = useState<string[]>([]);
   const [verifyCmd, setVerifyCmd] = useState('');
@@ -52,8 +55,23 @@ export default function StudioPage() {
     return () => { dead = true; clearInterval(iv); };
   }, [sel?.kind, sel?.id]);
 
+  // Load the collected .diff artifact (R3) — exists only after collect()
+  // pulled a real patch from the PR. Absence is honest: diff stays null.
+  useEffect(() => {
+    if (sel?.kind !== 'session') { setSessionDiff(null); return; }
+    api.getExecutionDiff(sel.id)
+      .then(d => setSessionDiff(d.content))
+      .catch(() => setSessionDiff(null));
+  }, [sel?.kind, sel?.id, session?.status]);
+
+  // Run history for the selected task (R3 — workforce observability).
+  useEffect(() => {
+    if (sel?.kind !== 'task') { setTaskRuns([]); return; }
+    api.taskRuns(sel.id).then(setTaskRuns).catch(() => setTaskRuns([]));
+  }, [sel?.kind, sel?.id]);
+
   // A newly-selected session always opens on the summary tab.
-  useEffect(() => { setSessionTab('summary'); }, [sel?.id]);
+  useEffect(() => { setSessionTab('summary'); setVerdict(null); }, [sel?.id]);
 
   const task = sel?.kind === 'task' ? tasks.find(t => t.id === sel.id) ?? null : null;
   const focusAgent = useMemo(() => {
@@ -203,6 +221,12 @@ export default function StudioPage() {
                       <div key={pr.url} style={{ fontSize: 13, margin: '4px 0' }}>
                         <a href={pr.url} target="_blank" rel="noreferrer">{pr.url}</a>
                         {pr.state && <span className="badge" style={{ marginLeft: 8 }}>{pr.state}</span>}
+                        {pr.checkStatus && (
+                          <span className={`badge ${pr.checkStatus === 'FAILURE' ? 'failed' : pr.checkStatus === 'SUCCESS' ? 'completed' : 'in_progress'}`}
+                            style={{ marginLeft: 4 }} title="CI checks (gh pr view statusCheckRollup)">
+                            CI {pr.checkStatus}
+                          </span>
+                        )}
                         {(pr.additions !== undefined || pr.deletions !== undefined) && (
                           <span className="dim" style={{ marginLeft: 8 }}>
                             +{pr.additions ?? '?'}/-{pr.deletions ?? '?'} · {pr.changedFiles ?? '?'} file(s)
@@ -213,9 +237,11 @@ export default function StudioPage() {
                     ))}
                   </div>
                 )}
-                {session.diffSummary
-                  ? <DiffViewer text={session.diffSummary} title="Code changes" />
-                  : <div className="card dim">No code changes reported.</div>}
+                {sessionDiff
+                  ? <DiffViewer text={sessionDiff} title="Real diff (gh pr diff)" />
+                  : session.diffSummary
+                    ? <DiffViewer text={session.diffSummary} title="Code changes" />
+                    : <div className="card dim">No code changes reported.</div>}
                 {session.worktree && (
                   <div className="card"><h3>Workspace</h3>
                     <span className="mono">{session.worktree}</span></div>
@@ -269,8 +295,54 @@ export default function StudioPage() {
               <span className="mono">{task.assignedAgent}</span>{' '}
               · created {new Date(task.createdAt).toLocaleString()}
             </p>
+            {(task.status === 'review' || task.status === 'completed') && (
+              <div className="toolbar" style={{ marginBottom: 10 }}>
+                <button disabled={busy} onClick={() => act(async () => {
+                  const r = await api.qualityReview(task.id);
+                  setVerdict(r.verdict);
+                })}>⚖ Evaluator quality review</button>
+                <span className="dim" style={{ fontSize: 12 }}>
+                  scores the real artifacts — advisory, you still decide
+                </span>
+              </div>
+            )}
+            {verdict && (
+              <div className="card">
+                <h3>Evaluator verdict — {verdict.score}/5
+                  <span className={`badge ${verdict.recommendation === 'approve' ? 'completed' : 'needs_approval'}`}
+                    style={{ marginLeft: 8 }}>{verdict.recommendation.replace('_', ' ')}</span>
+                </h3>
+                {verdict.criteria.map((c, i) => (
+                  <div key={i} className="row-line">
+                    <span className={`badge ${c.verdict === 'met' ? 'completed' : c.verdict === 'partial' ? 'pending' : 'failed'}`}>
+                      {c.verdict}
+                    </span>
+                    <span className="grow">{c.criterion}{c.note ? ` — ${c.note}` : ''}</span>
+                  </div>
+                ))}
+                {verdict.weaknesses.length > 0 && (
+                  <div style={{ marginTop: 6 }}>
+                    <div className="dim" style={{ fontSize: 12 }}>Weaknesses</div>
+                    {verdict.weaknesses.map((w, i) => <div key={i} className="dim">• {w}</div>)}
+                  </div>
+                )}
+                {verdict.summary && <pre className="mono-block" style={{ marginTop: 6 }}>{verdict.summary}</pre>}
+              </div>
+            )}
             <div className="card"><h3>Description</h3>
               <pre className="mono-block">{task.description || '(none)'}</pre></div>
+            <div className="card"><h3>Runs</h3>
+              {taskRuns.map(r => (
+                <div className="row-line" key={r.id}>
+                  <span className={`badge ${r.status === 'completed' ? 'completed' : r.status === 'running' ? 'in_progress' : 'failed'}`}>
+                    {r.status}
+                  </span>
+                  <span className="mono dim">{r.id.slice(0, 16)}… · {r.engine}{r.demo ? ' · DEMO' : ''}</span>
+                  <span className="dim">{r.iterations} iter · {r.artifactsWritten} artifact(s){r.error ? ` · ${r.error.slice(0, 60)}` : ''}</span>
+                </div>
+              ))}
+              {taskRuns.length === 0 && <div className="dim">no runs yet</div>}
+            </div>
             <div className="card"><h3>Execution sessions</h3>
               {executions.filter(e => e.taskId === task.id).map(s => (
                 <div className="row-line" key={s.id} style={{ cursor: 'pointer' }}

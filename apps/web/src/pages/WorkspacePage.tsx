@@ -3,11 +3,14 @@ import { useApp } from '../store/useApp';
 import { api } from '../api/client';
 import type { WorkspaceFile } from '@shos/shared';
 
+interface ArtifactVersion { version: number; note: string; createdBy: string; createdAt: string }
+
 export default function WorkspacePage() {
   const { currentProjectId, artifacts } = useApp();
   const [files, setFiles] = useState<WorkspaceFile[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [content, setContent] = useState('');
+  const [versions, setVersions] = useState<ArtifactVersion[]>([]);
   const [err, setErr] = useState('');
 
   const load = () => {
@@ -17,10 +20,15 @@ export default function WorkspacePage() {
   useEffect(load, [currentProjectId]);
 
   const open = async (path: string) => {
-    setSelected(path); setErr('');
+    setSelected(path); setErr(''); setVersions([]);
     try {
       const f = await api.readFile(currentProjectId!, path);
       setContent(f.content);
+      // Change history (R3): registered artifacts carry a version log.
+      const art = artifactByPath.get(path);
+      if (art) {
+        api.artifactVersions(art.id).then(setVersions).catch(() => {});
+      }
     } catch (e) { setContent(''); setErr(String(e)); }
   };
 
@@ -63,6 +71,13 @@ export default function WorkspacePage() {
                   <span> · artifact v{artifactByPath.get(selected)!.version} · owner @{artifactByPath.get(selected)!.ownerAgent}</span>
                 )}
               </div>
+              {versions.length > 0 && (
+                <div className="dim" style={{ fontSize: 12, padding: '4px 0', borderBottom: '1px solid var(--border, #333)' }}>
+                  History: {versions.map(v =>
+                    `v${v.version} ${v.note ? `(${v.note}) ` : ''}by ${v.createdBy} · ${new Date(v.createdAt).toLocaleString()}`
+                  ).join('  |  ')}
+                </div>
+              )}
               <pre>{content || <span className="dim">(empty file)</span>}</pre>
             </>
           ) : (

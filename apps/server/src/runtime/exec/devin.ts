@@ -72,17 +72,29 @@ function gh(args: string[], timeoutMs: number): Promise<{ ok: boolean; out: stri
   });
 }
 
-/** Verify a PR URL via gh — state, title, size. Empty object on failure. */
+/** Verify a PR URL via gh — state, title, size, CI rollup. Empty object on failure. */
 async function verifyPr(url: string, timeoutMs: number): Promise<Partial<ExecPullRequest>> {
   const r = await gh(['pr', 'view', url, '--json',
-    'state,title,additions,deletions,changedFiles'], timeoutMs);
+    'state,title,additions,deletions,changedFiles,statusCheckRollup'], timeoutMs);
   if (!r.ok) return {};
   try {
-    const d = JSON.parse(r.out) as Partial<ExecPullRequest>;
+    const d = JSON.parse(r.out) as Partial<ExecPullRequest> & {
+      statusCheckRollup?: { state?: string }[] | null;
+    };
+    // Rollup states arrive per-check; collapse to the worst present.
+    const checks = Array.isArray(d.statusCheckRollup) ? d.statusCheckRollup : [];
+    let checkStatus = '';
+    if (checks.length > 0) {
+      const states = checks.map(c => c.state ?? '').filter(Boolean);
+      checkStatus = states.some(s => s === 'FAILURE' || s === 'ERROR')
+        ? 'FAILURE'
+        : states.some(s => s === 'PENDING' || s === 'EXPECTED' || s === 'QUEUED' || s === 'IN_PROGRESS')
+          ? 'PENDING' : 'SUCCESS';
+    }
     return {
       state: d.state, title: d.title,
       additions: d.additions, deletions: d.deletions,
-      changedFiles: d.changedFiles,
+      changedFiles: d.changedFiles, checkStatus,
     };
   } catch { return {}; }
 }

@@ -1,6 +1,6 @@
 {
   "skillId": "research",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "kind": "agent",
   "description": "Product Strategist: investigate the problem before anyone designs a solution — problem brief with evidence table and validation hypotheses.",
   "activation": "problem-discovery and validation tasks assigned to the Product Strategist",

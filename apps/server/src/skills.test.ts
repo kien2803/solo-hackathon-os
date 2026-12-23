@@ -59,7 +59,7 @@ describe('skill registry (real packs)', () => {
     const res = await call('GET', '/api/agents/builder/skills');
     expect(res.status).toBe(200);
     const ids = (res.body.assignments as Array<{ skillId: string }>).map(a => a.skillId);
-    expect(ids).toContain('builder@1.0.0');
+    expect(ids).toContain('builder@1.1.0');
     for (const shared of ['project-context@1.0.0', 'evidence-standards@1.0.0', 'communication-standards@1.0.0']) {
       expect(ids).toContain(shared);
     }
@@ -96,7 +96,7 @@ describe('skill resolver — skills suggest, capabilities decide', () => {
   });
 
   it('an agent with no assignments falls back to the legacy prompt + full allowlist', async () => {
-    await call('DELETE', '/api/agents/architect/skills/architect@1.0.0');
+    await call('DELETE', '/api/agents/architect/skills/architect@1.1.0');
     for (const s of ['project-context@1.0.0', 'evidence-standards@1.0.0', 'communication-standards@1.0.0']) {
       await call('DELETE', `/api/agents/architect/skills/${s}`);
     }

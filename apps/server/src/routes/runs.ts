@@ -1,6 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { DomainError } from '../domain/errors.js';
 import type { Services } from '../services.js';
+import { meteredGenerate } from '../usage/metered.js';
+import { buildEvaluateMessages, parseQualityVerdict } from '../runtime/evaluate.js';
 
 export function registerRunRoutes(app: FastifyInstance, s: Services): void {
   // Devin-agent-runtime: `engine` selects the run engine ('llm' = the
@@ -87,5 +89,53 @@ export function registerRunRoutes(app: FastifyInstance, s: Services): void {
       { taskId: evalTask.id, data: { sourceTaskId: task.id } });
     reply.code(201);
     return evalTask;
+  });
+
+  // R2: synchronous Evaluator quality review — one metered call that
+  // scores the artifacts a task actually produced, BEFORE the Founder
+  // decides the review approval. The verdict is advisory: recorded as
+  // unverified evidence + a board note, never an auto-decision.
+  app.post('/api/tasks/:id/quality-review', async req => {
+    const task = s.tasks.get((req.params as { id: string }).id);
+    const linked = task.artifacts
+      .map(id => {
+        try {
+          const a = s.artifacts.get(id);
+          return { path: a.path, content: s.artifacts.readContent(id) };
+        } catch { return null; }
+      })
+      .filter((a): a is { path: string; content: string } => !!a);
+    if (linked.length === 0) {
+      throw new DomainError('NO_ARTIFACTS',
+        'quality review needs at least one linked artifact — nothing to judge', 409);
+    }
+    const resp = await meteredGenerate(
+      { provider: s.provider, usage: s.usage, budget: s.budget },
+      { projectId: task.projectId, agentId: 'agent:evaluator', taskId: task.id },
+      { messages: buildEvaluateMessages(task, linked), maxTokens: 1200, priority: 'interactive' },
+    );
+    const verdict = parseQualityVerdict(resp.content);
+    const verdictLines = verdict.criteria
+      .map(c => `${c.verdict.toUpperCase()}: ${c.criterion}${c.note ? ` — ${c.note}` : ''}`)
+      .join('\n');
+    s.evidence.create({
+      projectId: task.projectId,
+      kind: 'observation',
+      statement:
+        `Evaluator quality review of "${task.title}" — score ${verdict.score}/5, ` +
+        `recommendation: ${verdict.recommendation}.\n${verdictLines}` +
+        (verdict.weaknesses.length
+          ? `\nWeaknesses: ${verdict.weaknesses.join('; ')}` : ''),
+      source: `quality-review:${task.id}`,
+      notes: verdict.summary,
+    }, 'agent:evaluator');
+    s.board.post(task.projectId, 'agent', 'agent:evaluator',
+      `⚖️ Quality review of "${task.title}": ${verdict.score}/5 — ${verdict.recommendation}` +
+      (verdict.summary ? `\n${verdict.summary}` : ''),
+      { taskId: task.id });
+    s.events.append(task.projectId, 'evaluation.quality_reviewed', 'agent:evaluator',
+      `Evaluator scored "${task.title}" ${verdict.score}/5 → ${verdict.recommendation}`,
+      { taskId: task.id, data: { score: verdict.score, recommendation: verdict.recommendation } });
+    return { task, verdict };
   });
 }

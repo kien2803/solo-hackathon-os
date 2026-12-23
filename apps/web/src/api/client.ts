@@ -62,6 +62,9 @@ export const api = {
   // artifacts
   listArtifacts: (projectId: string) => get<Artifact[]>(`/api/projects/${projectId}/artifacts`),
   getArtifact: (id: string) => get<Artifact & { content: string }>(`/api/artifacts/${id}`),
+  artifactVersions: (id: string) =>
+    get<{ version: number; note: string; createdBy: string; createdAt: string }[]>(
+      `/api/artifacts/${id}/versions`),
   createArtifact: (projectId: string, input: { path: string; name?: string; content?: string; sourceTaskId?: string }) =>
     post<Artifact>(`/api/projects/${projectId}/artifacts`, input),
   saveArtifactContent: (id: string, content: string, note?: string) =>
@@ -92,6 +95,11 @@ export const api = {
   getRun: (id: string) => get<AgentRun & { trace: { steps: TraceStep[] } | null }>(`/api/runs/${id}`),
   escalateRun: (id: string) => post<AgentTask>(`/api/runs/${id}/escalate`),
   evaluateTask: (id: string) => post<AgentTask>(`/api/tasks/${id}/evaluate`),
+  // R2: synchronous Evaluator quality verdict over the task's real
+  // artifacts — advisory, recorded as unverified evidence.
+  qualityReview: (id: string) =>
+    post<{ task: AgentTask; verdict: import('@shos/shared').QualityVerdict }>(
+      `/api/tasks/${id}/quality-review`),
   scaffoldPipeline: (projectId: string, goal?: string) =>
     post<AgentTask[]>(`/api/projects/${projectId}/scaffold`, goal ? { goal } : {}),
   dreamerKickoff: (projectId: string, goal?: string) =>
@@ -100,6 +108,12 @@ export const api = {
     ),
   runNextTask: (projectId: string, opts?: { engine?: string; confirmed?: boolean; repoId?: string }) =>
     post<AgentRun>(`/api/projects/${projectId}/run-next`, opts ?? {}),
+  // R4: advisories — deterministic anomaly scan + board broadcast.
+  advisories: (projectId: string) =>
+    get<{ advisories: import('@shos/shared').Advisory[] }>(`/api/projects/${projectId}/advisories`),
+  broadcastAdvisories: (projectId: string) =>
+    post<{ advisories: import('@shos/shared').Advisory[]; posted: boolean }>(
+      `/api/projects/${projectId}/advisories/broadcast`),
   decomposeGoal: (projectId: string, goal?: string) =>
     post<{ approval: ApprovalRequest; plan: { goal: string; tasks: unknown[] } }>(
       `/api/projects/${projectId}/decompose`, goal ? { goal } : {},
@@ -143,6 +157,8 @@ export const api = {
   cancelExecution: (id: string) => post<ExecutionSession>(`/api/executions/${id}/cancel`),
   verifyExecution: (id: string, command?: string) =>
     post<ExecutionSession>(`/api/executions/${id}/verify`, command ? { command } : {}),
+  // R3: real unified diff collected for the session — 404 until one exists.
+  getExecutionDiff: (id: string) => get<{ path: string; content: string }>(`/api/executions/${id}/diff`),
   sendExecutionMessage: (id: string, message: string) =>
     post<{ ok: boolean }>(`/api/executions/${id}/message`, { message }),
   execConfig: () => get<{

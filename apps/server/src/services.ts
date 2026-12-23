@@ -34,6 +34,7 @@ import { BudgetGuard } from './usage/budget-guard.js';
 import { MutableProvider } from './runtime/providers/mutable.js';
 import { QueuedProvider } from './runtime/providers/queued.js';
 import { SettingsService } from './settings/settings.js';
+import { AdvisorService } from './domain/advisor.js';
 
 export interface Services {
   db: DatabaseSync;
@@ -67,6 +68,8 @@ export interface Services {
   usage: UsageLedger;
   budget: BudgetGuard;
   settings: SettingsService;
+  /** R4: deterministic anomaly detection + advisory broadcast. */
+  advisor: AdvisorService;
 }
 
 const DEFAULT_EXEC: ExecConfig = {
@@ -208,11 +211,16 @@ export function buildServices(
     { provider: mutableProvider, execConfig: execCfg, bridges, executions, events },
   );
 
+  // R4: the advisor reads live state and reports anomalies to the board —
+  // it proposes, the Founder disposes. No advisory ever self-executes.
+  const advisor = new AdvisorService(
+    { tasks, runs, executions, approvals, agents }, board, events);
+
   return {
     db, events, agents, projects, tasks, artifacts, approvals, evidence,
     executions, workspace, runs, appRunner, provider: resolvedProvider, bridge, bridges,
     repositories, research,
     execConfig: execCfg, skills, skillResolver, conversations,
-    board, handoffs, reporter, discussion, runner, usage, budget, settings,
+    board, handoffs, reporter, discussion, runner, usage, budget, settings, advisor,
   };
 }

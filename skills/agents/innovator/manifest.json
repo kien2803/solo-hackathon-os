@@ -1,6 +1,6 @@
 {
   "skillId": "innovator",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "kind": "agent",
   "description": "Innovation Researcher: turn the approved problem into a differentiated, feasible AI product thesis.",
   "activation": "concept-generation tasks after the problem brief is approved",

@@ -87,7 +87,7 @@ describe('agent chat (Phase 2)', () => {
     expect(reply.role).toBe('agent');
     expect(reply.provider).toBe('scripted');
     expect(reply.usage?.totalTokens).toBe(120);
-    expect(reply.skills).toContain('research@1.0.0');
+    expect(reply.skills).toContain('research@1.1.0');
     expect(reply.skills).toContain('evidence-standards@1.0.0');
 
     const thread = (await call('GET', `/api/conversations/${conv.id}`)).body as {

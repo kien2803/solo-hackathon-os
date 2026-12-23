@@ -54,7 +54,7 @@ export function buildApp(
   const db = openDatabase(dataDir);
   const services = buildServices(db, dataDir, llm, provider, overrides);
 
-  app.setErrorHandler((err, _req, reply) => {
+  app.setErrorHandler((err, req, reply) => {
     if (err instanceof DomainError) {
       return reply.code(err.statusCode).send({
         error: err.message, code: err.code, details: err.details,
@@ -64,7 +64,7 @@ export function buildApp(
     if (e.statusCode === 400) {
       return reply.code(400).send({ error: e.message ?? 'Bad request', code: 'BAD_REQUEST' });
     }
-    app.log.error(err);
+    console.error(`${req.method} ${req.url} failed:`, err);
     return reply.code(500).send({ error: 'Internal server error', code: 'INTERNAL' });
   });
 

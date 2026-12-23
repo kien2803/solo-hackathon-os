@@ -19,6 +19,7 @@ import type {
 } from '../runtime/providers/types.js';
 import type { UsageLedger } from './ledger.js';
 import type { BudgetGuard } from './budget-guard.js';
+import { DomainError } from '../domain/errors.js';
 
 export interface MeteredScope {
   projectId: string;
@@ -70,7 +71,16 @@ export async function meteredGenerate(
     });
   } catch (e) {
     if (reservation) deps.usage?.release(reservation);
-    throw e;
+    // Provider errors can embed upstream request/account details and are
+    // meaningless to users ("fetch failed"). Generic message outward, raw
+    // error to the server log — the same contract engine.ts uses.
+    if (e instanceof DomainError) throw e;
+    console.error('[llm] provider request failed:', e);
+    throw new DomainError(
+      'LLM_PROVIDER_FAILED',
+      'LLM provider request failed — check the provider connection in Settings; see the server log for details.',
+      503,
+    );
   }
   const usageRow = {
     projectId: scope.projectId,

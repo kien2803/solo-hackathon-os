@@ -2,7 +2,48 @@
 
 > **Read this file first when reopening the project.**
 > Update it before pausing: what was done, what's next, any open questions.
-> Last updated: 2026-12-23 (Roadmap V2 fully implemented — R1–R4)
+> Last updated: 2026-12-23 (live user-test: Studio crash fixed, provider-500 fixed, 500 logging fixed)
+
+## 2026-12-23 — Live user test: fatal Studio crash + provider-error leaks fixed
+
+A full click-through of every page (real task → real Devin dispatch →
+billing failure → failure surfaces → Usage/Chat/Studio/etc.) found real
+defects; three fixed and verified live:
+
+- **Studio crash (fatal, no error boundary)** — `AgentInspector` rendered
+  `GET /api/agents/:id/skills` assignment *objects* as React children
+  (`key={id}` on objects → all keys `[object Object]` → duplicate-key
+  warnings → `Objects are not valid as a React child`). Whole app shell
+  died; hash nav couldn't recover. Fixed: render `a.skillId`, key on it;
+  `client.ts` type corrected `string[]` → `SkillAssignment[]`.
+- **Provider-down → bare 500** — Reporter/chat/decompose leaked raw
+  `fetch failed` errors through `meteredGenerate` → generic
+  "Internal server error" toast while the test-connection endpoint said
+  "NOT CONNECTED" nicely for the same condition. Fixed in
+  `meteredGenerate`: non-Domain provider errors → log raw + throw
+  `DomainError('LLM_PROVIDER_FAILED', …, 503)`. `ConversationService`
+  treats that code as a provider failure (honest in-thread message —
+  original contract preserved); `TeamReporter` posts an honest board
+  event ("could not answer — …") instead of 500-ing. Engine run records
+  keep the masked 'LLM provider request failed' wording.
+- **500s logged nowhere** — `Fastify({ logger: false })` made
+  `app.log.error(err)` a no-op; every 500 was invisible server-side.
+  Now `console.error(method + url, err)` → stderr → `server.log` via
+  the launcher tee.
+
+Not fixed (by design or external): `GET /executions/:id/diff` 404s
+before collect (console noise only); Devin `out_of_quota` blocks all
+real cloud runs (org billing — external); Ollama down blocks Reporter/
+chat/decompose until started (external); Settings "CONNECTED" badge
+means credentials-saved not reachable (UX nit); legacy task title
+mojibake in stored data (pre-existing corruption — new writes verified
+clean, em-dash/✓ round-trip intact).
+
+Tests: 247 green (21 shared + 222 server + 4 web); typecheck + build
+clean. One test updated: `usage.test.ts` (provider failure now asserts
+`LLM_PROVIDER_FAILED` + 503 + reservation release). Live-verified:
+Studio session select renders the inspector; `POST team/messages` →
+201 + honest room event; raw `ECONNREFUSED` lands in stderr/server.log.
 
 ## 2026-12-23 — Roadmap V2 complete: R2 + R3 + R4 implemented
 

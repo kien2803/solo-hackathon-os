@@ -3,7 +3,7 @@ import type {
   ApprovalRequest, WorkspaceFile, TaskStatus, AgentRun, ProviderInfo, ProviderCheckResult, TraceStep,
   EvidenceItem, EvidenceKind, EvidenceStatus, ExecutionSession,
   Conversation, ConversationMessage, TeamMessage, AgentHandoff,
-  UsageRecord, BudgetPolicy, ProjectAppStatus,
+  UsageRecord, BudgetPolicy, ProjectAppStatus, SkillAssignment,
 } from '@shos/shared';
 
 export class ApiError extends Error {
@@ -203,7 +203,7 @@ export const api = {
   // skills (Phase 1) — assignments + resolved tools for the agent inspector
   agentSkills: (id: string) => get<{
     agent: string;
-    assignments: string[];
+    assignments: SkillAssignment[];
     resolved: { skillIds: string[]; instructions: string; toolNames: string[]; warnings: string[] };
   }>(`/api/agents/${id}/skills`),
 

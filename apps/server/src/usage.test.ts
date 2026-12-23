@@ -348,10 +348,13 @@ describe('metered call — reservations', () => {
       name: 'boom', isDemo: false, model: null,
       async generate() { throw new Error('upstream 500'); },
     };
+    // Raw provider errors are wrapped — the upstream message can carry
+    // request/account details and means nothing to a founder. The caller
+    // gets a friendly DomainError; the raw error stays in the server log.
     await expect(meteredGenerate(
       { provider: failing, usage: ledger }, { projectId: 'p1' },
       { messages: [{ role: 'user', content: 'x' }] },
-    )).rejects.toThrow('upstream 500');
+    )).rejects.toMatchObject({ code: 'LLM_PROVIDER_FAILED', statusCode: 503 });
     expect(ledger.reservedSum({ projectId: 'p1' }).tokens).toBe(0);
     expect(ledger.sum({ projectId: 'p1' }).count).toBe(0);
     db.close();

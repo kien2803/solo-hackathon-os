@@ -158,7 +158,9 @@ export class ConversationService {
       // Budget/policy errors are real failures the Founder must see — let
       // them surface as API errors, not silent thread messages. The founder
       // message is already persisted, so bump updated_at before surfacing.
-      if (e instanceof DomainError) {
+      // (LLM_PROVIDER_FAILED is not a policy failure — it gets the honest
+      // in-thread treatment below.)
+      if (e instanceof DomainError && e.code !== 'LLM_PROVIDER_FAILED') {
         this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?')
           .run(now(), conversationId);
         throw e;

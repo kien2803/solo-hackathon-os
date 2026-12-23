@@ -135,36 +135,55 @@ export class TeamReporter {
 
   /** On-demand aggregated report in the five-section format. */
   async report(projectId: string, language = 'vi'): Promise<TeamMessage> {
-    const facts = gatherFacts(this.deps, projectId);
-    const langNote = language === 'vi'
-      ? 'Write the report in plain Vietnamese (technical details may keep English terms).'
-      : 'Write the report in plain English.';
-    const resp = await this.generate([
-      { role: 'system', content: `${REPORT_FORMAT}\n- ${langNote}` },
-      { role: 'user', content: `Current team state:\n\n${facts}` },
-    ], projectId, { maxTokens: 900, priority: 'normal' });
-    const label = this.provider.isDemo ? '[DEMO] ' : '';
-    return this.board.post(projectId, 'reporter', 'system:reporter',
-      `${label}${resp.content}`, { eventType: 'report' });
+    try {
+      const facts = gatherFacts(this.deps, projectId);
+      const langNote = language === 'vi'
+        ? 'Write the report in plain Vietnamese (technical details may keep English terms).'
+        : 'Write the report in plain English.';
+      const resp = await this.generate([
+        { role: 'system', content: `${REPORT_FORMAT}\n- ${langNote}` },
+        { role: 'user', content: `Current team state:\n\n${facts}` },
+      ], projectId, { maxTokens: 900, priority: 'normal' });
+      const label = this.provider.isDemo ? '[DEMO] ' : '';
+      return this.board.post(projectId, 'reporter', 'system:reporter',
+        `${label}${resp.content}`, { eventType: 'report' });
+    } catch (e) {
+      return this.fail(projectId, 'report', e);
+    }
   }
 
   /** Read-only question answering about overall project progress. */
   async answer(projectId: string, question: string, language = 'vi'): Promise<TeamMessage> {
     if (!question.trim()) throw new DomainError('BAD_INPUT', 'question is required');
-    const facts = gatherFacts(this.deps, projectId);
-    const langNote = language === 'vi'
-      ? 'Answer in plain Vietnamese.'
-      : 'Answer in plain English.';
-    const resp = await this.generate([
-      { role: 'system', content:
-        `You are the Team Reporter for a founder-led AI workforce — read-only.\n` +
-        `Answer the Founder's question using only the supplied facts. ` +
-        `Be brief and plain; say what you don't know. ${langNote}\n\n` +
-        humanStyle(language) },
-      { role: 'user', content: `Facts:\n${facts}\n\nQuestion: ${question.trim()}` },
-    ], projectId, { maxTokens: 260, priority: 'interactive' });
-    const label = this.provider.isDemo ? '[DEMO] ' : '';
-    return this.board.post(projectId, 'reporter', 'system:reporter',
-      `${label}${resp.content}`, { eventType: 'answer' });
+    try {
+      const facts = gatherFacts(this.deps, projectId);
+      const langNote = language === 'vi'
+        ? 'Answer in plain Vietnamese.'
+        : 'Answer in plain English.';
+      const resp = await this.generate([
+        { role: 'system', content:
+          `You are the Team Reporter for a founder-led AI workforce — read-only.\n` +
+          `Answer the Founder's question using only the supplied facts. ` +
+          `Be brief and plain; say what you don't know. ${langNote}\n\n` +
+          humanStyle(language) },
+        { role: 'user', content: `Facts:\n${facts}\n\nQuestion: ${question.trim()}` },
+      ], projectId, { maxTokens: 260, priority: 'interactive' });
+      const label = this.provider.isDemo ? '[DEMO] ' : '';
+      return this.board.post(projectId, 'reporter', 'system:reporter',
+        `${label}${resp.content}`, { eventType: 'answer' });
+    } catch (e) {
+      return this.fail(projectId, 'answer', e);
+    }
+  }
+
+  /** A provider outage must not leave the founder's question hanging with
+   *  only a toast — the room gets an honest event line instead. Budget or
+   *  policy failures still surface as API errors the Founder must see. */
+  private fail(projectId: string, what: string, e: unknown): TeamMessage {
+    if (e instanceof DomainError && e.code === 'LLM_PROVIDER_FAILED') {
+      return this.board.post(projectId, 'event', 'system:reporter',
+        `Team Reporter could not ${what === 'report' ? 'produce the report' : 'answer'} — ${e.message}`);
+    }
+    throw e;
   }
 }

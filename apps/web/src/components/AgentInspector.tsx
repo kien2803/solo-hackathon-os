@@ -72,8 +72,8 @@ export default function AgentInspector({ agent }: { agent: Agent | null }) {
 
       <div className="inspector-section">
         <h4>Skills assigned</h4>
-        {(skills?.assignments ?? []).map(id => (
-          <div className="row-line" key={id}><span className="mono">{id}</span></div>
+        {(skills?.assignments ?? []).map(a => (
+          <div className="row-line" key={a.skillId}><span className="mono">{a.skillId}</span></div>
         ))}
         {(skills?.assignments ?? []).length === 0 && <div className="dim">none — legacy prompt fallback</div>}
         {(skills?.resolved.warnings ?? []).map((w, i) => (

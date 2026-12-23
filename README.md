@@ -10,6 +10,12 @@ hackathon track; now a general operating system for a one-person AI team.
 
 ## Status: Blueprint V1 complete (see `docs/BLUEPRINT_V1.md`)
 
+Real-backend execution is verified end-to-end: a full Dreamer chain
+(brief → concept → architecture → build plan → jury review) ran through
+live Devin API sessions — real branches and PRs on a registered repo —
+with every stage stopping at the human approval gate. See `STATUS.md`
+for the latest run log and `scripts/drive-chain.mjs` for the driver.
+
 ## Quick start (Windows 10/11)
 
 1. Install **Node.js 22.5+** (LTS) from nodejs.org — the only prerequisite.
@@ -251,6 +257,7 @@ apps/
 packages/
   shared/    @shos/shared — types + pure rules consumed by both ends
 skills/                   — versioned skill packs (agents/ + shared/)
+scripts/                  — ops tools (launcher, real-run driver, debug)
 data/
   solo-hackathon.db       — SQLite database (created on first run)
   workspaces/<projectId>/ — per-project shared workspace files
@@ -264,6 +271,11 @@ docs/                     — blueprint, architecture, milestones, decisions
 Start-Solo-Hackathon-OS.bat        # Windows one-click launcher
 node scripts/launch.mjs            # same launcher, any platform
 node scripts/launch.mjs --stop     # graceful shutdown
+
+# Ops tools:
+node scripts/drive-chain.mjs <projectId>      # approve gates + run-next until done
+node scripts/delete-project.mjs <projectId>   # transactional project deletion
+npx tsx scripts/devin-inspect.mts <sessionId> # remote session status/messages
 
 # Developer path — separate watch-mode processes:
 npm install
@@ -293,7 +305,7 @@ Environment (all `SHOS_*`, see `apps/server/src/config.ts`):
 ## Verify
 
 ```bash
-npm test           # 227 tests: shared + server + web
+npm test           # 230 tests: shared + server + web
 npm run typecheck  # tsc across all packages
 npm run build      # production build of the web app
 npm run smoke      # live HTTP smoke against a booted server (demo backend)

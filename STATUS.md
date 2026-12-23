@@ -1410,3 +1410,16 @@ blocks founder-facing work. Two layers shipped:
   occasional Han-character bleed ("tinh简版").
 - Tests: +3 QueuedProvider (priority preemption, FIFO, pending count)
   → 230 total, typecheck + build clean.
+
+### Review pass on Roadmap V2 (commit db2087d) — two real bugs fixed
+- `verifyPr` read only `state` from `statusCheckRollup` — correct for
+  StatusContext entries but CheckRun entries use `status`/`conclusion`,
+  so CheckRun-based CI silently collapsed to SUCCESS. Extracted
+  `rollupCheckStatus` (exported, pure) that normalizes both shapes and
+  collapses worst-of; NEUTRAL/SKIPPED count as green. +3 unit tests.
+- `AdvisorService` ready-task check drifted from the canonical rule —
+  it counted human/system-assigned and paused-agent tasks as "ready to
+  run" (run-next would refuse them, and paused-agent tasks were double-
+  reported). Extracted `isReadyTask` from `findReadyTask` so advisor and
+  run-next share the predicate. +1 test (human task → no ready advisory).
+- 247 tests green (21 shared + 222 server + 4 web), typecheck + build clean.

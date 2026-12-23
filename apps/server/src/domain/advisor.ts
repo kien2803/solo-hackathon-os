@@ -1,4 +1,4 @@
-import { newId } from '@shos/shared';
+import { newId, isReadyTask } from '@shos/shared';
 import type {
   Advisory, Agent, AgentRun, AgentTask, ApprovalRequest, ExecutionSession,
 } from '@shos/shared';
@@ -126,12 +126,14 @@ export class AdvisorService {
     }
 
     // ── ready work nobody is running ────────────────────────────────────
+    // Same eligibility rule as run-next: excludes human/system assignees
+    // and paused agents (those get their own advisory below).
+    const paused = new Set(agents.filter(a => a.status === 'paused').map(a => a.id));
     const runningTasks = new Set(
       this.deps.runs.listForProject(projectId)
         .filter(r => r.status === 'running').map(r => r.taskId));
     const ready = tasks.filter(t =>
-      t.status === 'pending' && !runningTasks.has(t.id)
-      && (t.dependencies ?? []).every(d => byId.get(d)?.status === 'completed'));
+      isReadyTask(t, byId, id => paused.has(id)) && !runningTasks.has(t.id));
     if (ready.length > 0) {
       push({
         severity: 'info', kind: 'ready_task',
@@ -143,7 +145,6 @@ export class AdvisorService {
     }
 
     // ── paused agents holding queued work ───────────────────────────────
-    const paused = new Set(agents.filter(a => a.status === 'paused').map(a => a.id));
     for (const t of tasks.filter(t =>
       t.status === 'pending' && paused.has(t.assignedAgent))) {
       push({

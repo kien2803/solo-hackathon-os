@@ -72,6 +72,32 @@ function gh(args: string[], timeoutMs: number): Promise<{ ok: boolean; out: stri
   });
 }
 
+interface CheckRollupEntry {
+  state?: string;      // StatusContext entries
+  status?: string;     // CheckRun entries (COMPLETED/IN_PROGRESS/QUEUED…)
+  conclusion?: string; // CheckRun result when completed (SUCCESS/FAILURE/…)
+}
+
+/** Collapse a gh statusCheckRollup array to 'SUCCESS' | 'FAILURE' |
+ *  'PENDING' | '' (no checks). Two entry shapes: StatusContext carries
+ *  `state`; CheckRun carries `status` + `conclusion`. Worst wins. */
+export function rollupCheckStatus(checks: CheckRollupEntry[]): string {
+  if (checks.length === 0) return '';
+  const normalized = checks.map(c => {
+    if (c.conclusion !== undefined || c.status !== undefined) {
+      return c.conclusion || c.status || ''; // CheckRun
+    }
+    return c.state ?? '';                    // StatusContext
+  }).filter(Boolean);
+  const FAIL = ['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'];
+  const PENDING = ['PENDING', 'EXPECTED', 'QUEUED', 'IN_PROGRESS', 'WAITING', 'REQUESTED'];
+  if (normalized.some(s => FAIL.includes(s))) return 'FAILURE';
+  if (normalized.some(s => PENDING.includes(s))) return 'PENDING';
+  // NEUTRAL/SKIPPED/STALE don't count as pending — a PR whose only checks
+  // were skipped is effectively green.
+  return 'SUCCESS';
+}
+
 /** Verify a PR URL via gh — state, title, size, CI rollup. Empty object on failure. */
 async function verifyPr(url: string, timeoutMs: number): Promise<Partial<ExecPullRequest>> {
   const r = await gh(['pr', 'view', url, '--json',
@@ -79,22 +105,14 @@ async function verifyPr(url: string, timeoutMs: number): Promise<Partial<ExecPul
   if (!r.ok) return {};
   try {
     const d = JSON.parse(r.out) as Partial<ExecPullRequest> & {
-      statusCheckRollup?: { state?: string }[] | null;
+      statusCheckRollup?: CheckRollupEntry[] | null;
     };
-    // Rollup states arrive per-check; collapse to the worst present.
-    const checks = Array.isArray(d.statusCheckRollup) ? d.statusCheckRollup : [];
-    let checkStatus = '';
-    if (checks.length > 0) {
-      const states = checks.map(c => c.state ?? '').filter(Boolean);
-      checkStatus = states.some(s => s === 'FAILURE' || s === 'ERROR')
-        ? 'FAILURE'
-        : states.some(s => s === 'PENDING' || s === 'EXPECTED' || s === 'QUEUED' || s === 'IN_PROGRESS')
-          ? 'PENDING' : 'SUCCESS';
-    }
     return {
       state: d.state, title: d.title,
       additions: d.additions, deletions: d.deletions,
-      changedFiles: d.changedFiles, checkStatus,
+      changedFiles: d.changedFiles,
+      checkStatus: rollupCheckStatus(
+        Array.isArray(d.statusCheckRollup) ? d.statusCheckRollup : []),
     };
   } catch { return {}; }
 }

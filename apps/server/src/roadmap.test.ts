@@ -6,6 +6,7 @@ import { buildApp } from './app.js';
 import type { FastifyInstance } from 'fastify';
 import type { LLMProvider, LLMResponse } from './runtime/providers/types.js';
 import type { Advisory, ApprovalRequest, AgentTask, Artifact } from '@shos/shared';
+import { rollupCheckStatus } from './runtime/exec/devin.js';
 
 // Roadmap V2 — R2 (agent intelligence), R3 (professional workspace),
 // R4 (autonomous operations). Each feature keeps the Founder gate:
@@ -188,6 +189,15 @@ describe('R4 — advisories', () => {
     expect(kinds).toContain('failed_task');
   });
 
+  it('does not call human-assigned work "ready to run" — matches run-next', async () => {
+    const p = await createProject();
+    await call('POST', `/api/projects/${p.id}/tasks`,
+      { title: 'Founder homework', assignedAgent: 'human' });
+    const res = await call('GET', `/api/projects/${p.id}/advisories`);
+    const kinds = (res.body.advisories as Advisory[]).map(a => a.kind);
+    expect(kinds).not.toContain('ready_task');
+  });
+
   it('broadcast posts to the board once — second call is a no-op', async () => {
     const p = await createProject();
     const t = (await call('POST', `/api/projects/${p.id}/tasks`,
@@ -229,5 +239,31 @@ describe('R3 — GET /api/executions/:id/diff', () => {
       { backend: 'demo' })).body as { id: string };
     const res = await call('GET', `/api/executions/${s.id}/diff`);
     expect(res.status).toBe(404);
+  });
+});
+
+// ── R3: PR CI rollup — both gh entry shapes collapse correctly ──────────────
+describe('R3 — rollupCheckStatus', () => {
+  it('StatusContext entries read `state`', () => {
+    expect(rollupCheckStatus([{ state: 'SUCCESS' }])).toBe('SUCCESS');
+    expect(rollupCheckStatus([{ state: 'FAILURE' }])).toBe('FAILURE');
+    expect(rollupCheckStatus([{ state: 'PENDING' }])).toBe('PENDING');
+  });
+  it('CheckRun entries read conclusion/status', () => {
+    expect(rollupCheckStatus([{ status: 'COMPLETED', conclusion: 'SUCCESS' }])).toBe('SUCCESS');
+    expect(rollupCheckStatus([{ status: 'COMPLETED', conclusion: 'FAILURE' }])).toBe('FAILURE');
+    expect(rollupCheckStatus([{ status: 'IN_PROGRESS' }])).toBe('PENDING');
+    expect(rollupCheckStatus([{ status: 'QUEUED' }])).toBe('PENDING');
+  });
+  it('worst-wins across mixed shapes; skipped/neutral are effectively green', () => {
+    expect(rollupCheckStatus([
+      { state: 'SUCCESS' }, { status: 'COMPLETED', conclusion: 'FAILURE' },
+    ])).toBe('FAILURE');
+    expect(rollupCheckStatus([
+      { status: 'COMPLETED', conclusion: 'NEUTRAL' },
+      { status: 'COMPLETED', conclusion: 'SKIPPED' },
+      { state: 'SUCCESS' },
+    ])).toBe('SUCCESS');
+    expect(rollupCheckStatus([])).toBe('');
   });
 });

@@ -6,16 +6,25 @@ import type { AgentTask, ApprovalRequest, Artifact } from './types';
 // drift (previously the predicate was duplicated in both places).
 // `isAgentUnavailable` lets callers exclude tasks whose assignee cannot run
 // (e.g. a paused agent) without coupling this rule to the agent store.
+/** The per-task eligibility predicate — exported so server-side scans
+ *  (e.g. the advisor) apply the same rule run-next does. */
+export function isReadyTask(
+  t: AgentTask,
+  byId: Map<string, AgentTask>,
+  isAgentUnavailable?: (agentId: string) => boolean,
+): boolean {
+  return t.status === 'pending' &&
+    t.assignedAgent !== 'human' && t.assignedAgent !== 'system' &&
+    !(isAgentUnavailable?.(t.assignedAgent) ?? false) &&
+    t.dependencies.every(d => byId.get(d)?.status === 'completed');
+}
+
 export function findReadyTask(
   tasks: AgentTask[],
   isAgentUnavailable?: (agentId: string) => boolean,
 ): AgentTask | undefined {
   const byId = new Map(tasks.map(t => [t.id, t]));
-  return tasks.find(t =>
-    t.status === 'pending' &&
-    t.assignedAgent !== 'human' && t.assignedAgent !== 'system' &&
-    !(isAgentUnavailable?.(t.assignedAgent) ?? false) &&
-    t.dependencies.every(d => byId.get(d)?.status === 'completed'));
+  return tasks.find(t => isReadyTask(t, byId, isAgentUnavailable));
 }
 
 // ── Next-action selector ────────────────────────────────────────────────────

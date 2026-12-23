@@ -498,6 +498,18 @@ const MIGRATIONS: { version: number; sql: string }[] = [
       ALTER TABLE projects ADD COLUMN app_url TEXT NOT NULL DEFAULT '';
     `,
   },
+  {
+    version: 18,
+    // R1 reliability: PR verification + failure reason on sessions.
+    // pull_requests: JSON ExecPullRequest[] the remote produced (Devin),
+    // enriched with GitHub state on collect. remote_status_detail: the
+    // backend's own reason string (e.g. 'suspended:out_of_quota') — the
+    // honest "why" behind a remote failure, previously dropped.
+    sql: `
+      ALTER TABLE execution_sessions ADD COLUMN pull_requests TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE execution_sessions ADD COLUMN remote_status_detail TEXT NOT NULL DEFAULT '';
+    `,
+  },
 ];
 
 export function openDatabase(dataDir: string): DatabaseSync {

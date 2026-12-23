@@ -263,6 +263,16 @@ export const EXECUTION_STATUSES: readonly ExecutionStatus[] = [
   'dispatched', 'running', 'awaiting_collection', 'completed', 'failed', 'cancelled',
 ] as const;
 
+export interface ExecPullRequest {
+  url: string;
+  /** GitHub-verified state when checked ('OPEN' | 'MERGED' | 'CLOSED'). */
+  state?: string;
+  title?: string;
+  additions?: number;
+  deletions?: number;
+  changedFiles?: number;
+}
+
 export interface ExecutionSession {
   id: string;
   projectId: string;
@@ -282,6 +292,13 @@ export interface ExecutionSession {
   repoId: string | null;
   resultSummary: string;
   diffSummary: string;
+  /** Pull requests the remote session produced (Devin `pull_requests`,
+   *  enriched with GitHub state when the server can verify them). */
+  pullRequests: ExecPullRequest[];
+  /** Last remote status_detail the backend reported (e.g.
+   *  'suspended:out_of_quota') — empty until the bridge probes one.
+   *  This is why a session failed when it fails remotely. */
+  remoteStatusDetail: string;
   verifyCommand: string;
   verifyStatus: '' | 'passed' | 'failed';
   verifyOutput: string;

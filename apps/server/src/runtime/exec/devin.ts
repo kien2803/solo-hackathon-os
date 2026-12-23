@@ -18,12 +18,13 @@
 // recorded into the usage ledger as such. Credentials stay server-side
 // (SHOS_EXEC_DEVIN_*); starting a session requires explicit Founder
 // confirmation (enforced in ExecutionService.delegate).
+import { execFile } from 'node:child_process';
 import type { ExecConfig } from '../../config.js';
 import { DomainError } from '../../domain/errors.js';
-import type { ExecutionSession } from '@shos/shared';
+import type { ExecutionSession, ExecPullRequest } from '@shos/shared';
 import type {
   BridgeSessionStatus, CollectedResult, DispatchOutcome,
-  ExecutionBridge, StopOutcome,
+  ExecutionBridge, RemoteInfo, StopOutcome,
 } from './bridge.js';
 
 interface DevinSessionDoc {
@@ -50,6 +51,53 @@ const STATUS_BAD = new Set(['error', 'terminated', 'expired', 'failed']);
 // session can resume from (work, incl. PRs, may already exist) — only
 // quota/credit/limit suspensions are true failures.
 const SUSPEND_RESUMABLE = new Set(['inactivity', 'user_request', '']);
+
+// ── GitHub verification (best-effort) ───────────────────────────────────
+// Devin reports pull_requests URLs; GitHub is the source of truth for
+// what a PR actually contains. `gh` is used when present — it carries
+// the founder's own auth, so no new credential is needed. Every call is
+// bounded and failure only degrades the report (PR stays unverified,
+// never fabricated).
+
+function gh(args: string[], timeoutMs: number): Promise<{ ok: boolean; out: string }> {
+  return new Promise(resolve => {
+    execFile('gh', args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err && err.code === undefined) {
+          resolve({ ok: false, out: (stderr || err.message || 'gh failed').slice(0, 300) });
+          return;
+        }
+        resolve({ ok: !err, out: (err ? stderr : stdout).slice(-8 * 1024 * 1024) });
+      });
+  });
+}
+
+/** Verify a PR URL via gh — state, title, size. Empty object on failure. */
+async function verifyPr(url: string, timeoutMs: number): Promise<Partial<ExecPullRequest>> {
+  const r = await gh(['pr', 'view', url, '--json',
+    'state,title,additions,deletions,changedFiles'], timeoutMs);
+  if (!r.ok) return {};
+  try {
+    const d = JSON.parse(r.out) as Partial<ExecPullRequest>;
+    return {
+      state: d.state, title: d.title,
+      additions: d.additions, deletions: d.deletions,
+      changedFiles: d.changedFiles,
+    };
+  } catch { return {}; }
+}
+
+/** Real unified diff for a PR — `gh pr diff` in patch form. */
+async function prDiff(url: string, timeoutMs: number): Promise<string> {
+  const r = await gh(['pr', 'diff', url, '--patch'], timeoutMs);
+  return r.ok ? r.out.trim() : '';
+}
+
+function toPullRequests(doc: DevinSessionDoc): ExecPullRequest[] {
+  return (doc.pull_requests ?? [])
+    .map(p => ({ url: p.pr_url ?? p.url ?? '' }))
+    .filter(p => p.url);
+}
 
 export class DevinBridge implements ExecutionBridge {
   name = 'devin';
@@ -140,19 +188,23 @@ export class DevinBridge implements ExecutionBridge {
     };
   }
 
-  async status(session: ExecutionSession): Promise<BridgeSessionStatus> {
-    if (!session.dispatchId) return 'unknown';
-    let doc: DevinSessionDoc;
+  /** Raw session doc — the single probe both status() and remoteInfo()
+   *  build on. Returns null on transient lookup failure. */
+  private async doc(session: ExecutionSession): Promise<DevinSessionDoc | null> {
+    if (!session.dispatchId) return null;
     try {
       const { org } = this.requireCreds();
-      doc = await this.req<DevinSessionDoc>(
+      return await this.req<DevinSessionDoc>(
         'GET', this.sessionPath(org, session.dispatchId));
     } catch (e) {
       // Credential problems are configuration errors, not transient
       // lookups — surface them instead of masking as 'unknown'.
       if (e instanceof DomainError && e.message.includes('credentials not configured')) throw e;
-      return 'unknown'; // transient lookup failure — keep last known state
+      return null;
     }
+  }
+
+  private mapStatus(doc: DevinSessionDoc): BridgeSessionStatus {
     const st = (doc.status ?? '').toLowerCase();
     const detail = (doc.status_detail ?? '').toLowerCase();
     // A finished task says 'running' + 'finished' — check detail first.
@@ -162,6 +214,23 @@ export class DevinBridge implements ExecutionBridge {
     }
     if (STATUS_BAD.has(st)) return 'failed';
     return 'running';
+  }
+
+  async status(session: ExecutionSession): Promise<BridgeSessionStatus> {
+    const doc = await this.doc(session);
+    return doc ? this.mapStatus(doc) : 'unknown';
+  }
+
+  /** R1 — remote reason + PRs the session already produced, so a remote
+   *  failure records WHY (e.g. 'suspended:out_of_quota') and a success
+   *  records its pull requests. One API call, best-effort. */
+  async remoteInfo(session: ExecutionSession): Promise<RemoteInfo> {
+    const doc = await this.doc(session);
+    if (!doc) return {};
+    return {
+      statusDetail: [doc.status, doc.status_detail].filter(Boolean).join(':') || undefined,
+      pullRequests: toPullRequests(doc),
+    };
   }
 
   async collect(session: ExecutionSession): Promise<CollectedResult> {
@@ -187,18 +256,34 @@ export class DevinBridge implements ExecutionBridge {
     const output = lines.join('\n').slice(-24_000);
 
     // Pull requests are the honest "diff" a cloud session can report.
+    // R1: verify each PR on GitHub (state/size via `gh pr view`) and
+    // fetch the real unified diff (`gh pr diff`) — verification is
+    // best-effort: a gh failure leaves the PR recorded but unverified.
     let diffSummary = '';
+    let diffText = '';
+    let pullRequests: ExecPullRequest[] = [];
     try {
       const doc = await this.req<DevinSessionDoc>(
         'GET', this.sessionPath(org, session.dispatchId));
-      const prs = (doc.pull_requests ?? [])
-        .map(p => p.pr_url ?? p.url).filter(Boolean);
-      if (prs.length) diffSummary = `Pull requests:\n${prs.join('\n')}`;
+      pullRequests = toPullRequests(doc);
+      const lines: string[] = [];
+      const diffs: string[] = [];
+      for (const pr of pullRequests) {
+        const v = await verifyPr(pr.url, this.cfg.pollTimeoutMs);
+        Object.assign(pr, v);
+        lines.push(v.state !== undefined
+          ? `${pr.url} — ${v.state ?? '?'} · +${v.additions ?? '?'}/-${v.deletions ?? '?'} · ${v.changedFiles ?? '?'} file(s) · ${v.title ?? ''}`
+          : `${pr.url} — unverified (gh unavailable)`);
+        const patch = await prDiff(pr.url, this.cfg.pollTimeoutMs);
+        if (patch) diffs.push(`# ${pr.url}\n${patch}`);
+      }
+      if (lines.length) diffSummary = `Pull requests:\n${lines.join('\n')}`;
+      diffText = diffs.join('\n\n').slice(-256_000);
       if (doc.acus_consumed != null) {
         diffSummary += `${diffSummary ? '\n' : ''}ACU consumed: ${doc.acus_consumed}`;
       }
     } catch { /* session doc lookup is best-effort */ }
-    return { output, diffSummary };
+    return { output, diffSummary, pullRequests, diffText };
   }
 
   /** ACU actually consumed — an ACTUAL metric from the session doc. */

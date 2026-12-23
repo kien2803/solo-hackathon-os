@@ -1,7 +1,7 @@
 import { exec } from 'node:child_process';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, now } from '@shos/shared';
-import type { ExecutionSession, ExecutionStatus } from '@shos/shared';
+import type { ExecutionSession, ExecutionStatus, ExecPullRequest } from '@shos/shared';
 import { notFound, DomainError } from './errors.js';
 import type { EventLog } from './event-log.js';
 import type { TaskService } from './tasks.js';
@@ -21,6 +21,7 @@ interface SessionRow {
   run_id: string | null; worktree_id: string | null;
   repo_id: string | null;
   result_summary: string; diff_summary: string;
+  pull_requests: string; remote_status_detail: string;
   verify_command: string; verify_status: string; verify_output: string;
   stop_outcome: string; remote_pending: number;
   created_at: string; updated_at: string;
@@ -33,6 +34,8 @@ function toSession(r: SessionRow): ExecutionSession {
     instructions: r.instructions, worktree: r.worktree, dispatchId: r.dispatch_id,
     runId: r.run_id, worktreeId: r.worktree_id, repoId: r.repo_id,
     resultSummary: r.result_summary, diffSummary: r.diff_summary,
+    pullRequests: (() => { try { return JSON.parse(r.pull_requests) as ExecPullRequest[]; } catch { return []; } })(),
+    remoteStatusDetail: r.remote_status_detail ?? '',
     verifyCommand: r.verify_command,
     verifyStatus: r.verify_status as ExecutionSession['verifyStatus'],
     verifyOutput: r.verify_output,
@@ -44,6 +47,7 @@ function toSession(r: SessionRow): ExecutionSession {
 
 const ACTIVE: ExecutionStatus[] = ['dispatched', 'running', 'awaiting_collection'];
 const RESULT_PATH = (id: string) => `implementation/exec/${id}.md`;
+const DIFF_PATH = (id: string) => `implementation/exec/${id}.diff`;
 
 // Phase 10: verify runs inside a real worktree — the subprocess must not
 // inherit server secrets (SHOS_*, API keys, tokens). Only the minimal
@@ -268,6 +272,7 @@ export class ExecutionService {
       instructions: input.instructions, worktree: null, dispatchId: null,
       runId: null, worktreeId: null, repoId: repo?.id ?? null,
       resultSummary: '', diffSummary: '',
+      pullRequests: [], remoteStatusDetail: '',
       verifyCommand: '', verifyStatus: '', verifyOutput: '',
       stopOutcome: '', remotePending: false,
       createdAt: t, updatedAt: t,
@@ -352,7 +357,8 @@ export class ExecutionService {
       return this.get(id);
     }
     if (!ACTIVE.includes(s.status)) return s;
-    const next = await this.bridgeFor(s).status(s);
+    const bridge = this.bridgeFor(s);
+    const next = await bridge.status(s);
     if (next === 'unknown') return s;
     const mapped: ExecutionStatus =
       next === 'done' ? 'awaiting_collection'
@@ -363,21 +369,44 @@ export class ExecutionService {
       // Re-check before writing so a poll never resurrects a cancelled
       // session back to 'awaiting_collection'.
       if (this.get(id).status !== s.status) return this.get(id);
-      this.patch(id, { status: mapped });
-      if (mapped === 'awaiting_collection') {
-        this.events.append(s.projectId, 'execution.result_ready', 'system',
-          `Execution session ${id} finished — result ready to collect`,
-          { taskId: s.taskId, data: { sessionId: id } });
-        // 'done' is terminal remotely — acus_consumed is final now, so
-        // settle here rather than leaking the hold until a human collects.
-        await this.settleAcu(s);
-      } else if (mapped === 'failed') {
+      // R1: on terminal transitions, probe the backend for the remote
+      // reason + any PRs produced — a failure without its 'why' forced
+      // the founder to inspect Devin by hand.
+      let detail = s.remoteStatusDetail;
+      let prs = s.pullRequests;
+      if (mapped === 'awaiting_collection' || mapped === 'failed') {
+        if (bridge.remoteInfo) {
+          try {
+            const info = await bridge.remoteInfo(s);
+            detail = info.statusDetail ?? detail;
+            if (info.pullRequests?.length) prs = info.pullRequests;
+          } catch { /* probe is best-effort — the status already stands */ }
+        }
+      }
+      const why = detail ? ` — remote: ${detail}` : '';
+      if (mapped === 'failed') {
+        this.patch(id, {
+          status: mapped, remoteStatusDetail: detail, pullRequests: prs,
+          ...(s.resultSummary ? {} : { resultSummary: `remote failure${why}` }),
+        });
         this.events.append(s.projectId, 'execution.failed', 'system',
-          `Execution session ${id} reported failure`,
-          { taskId: s.taskId, data: { sessionId: id } });
+          `Execution session ${id} reported failure${why}`,
+          { taskId: s.taskId, data: { sessionId: id, remoteStatusDetail: detail } });
         // A failed Devin session still consumed ACUs — settle the ledger
         // now, or the spend would never be recorded.
         await this.settleAcu(s);
+      } else {
+        this.patch(id, {
+          status: mapped, remoteStatusDetail: detail, pullRequests: prs,
+        });
+        if (mapped === 'awaiting_collection') {
+          this.events.append(s.projectId, 'execution.result_ready', 'system',
+            `Execution session ${id} finished — result ready to collect`,
+            { taskId: s.taskId, data: { sessionId: id } });
+          // 'done' is terminal remotely — acus_consumed is final now, so
+          // settle here rather than leaking the hold until a human collects.
+          await this.settleAcu(s);
+        }
       }
     }
     return this.get(id);
@@ -401,7 +430,7 @@ export class ExecutionService {
     }
 
     const bridge = this.bridgeFor(s);
-    const { output, diffSummary } = await bridge.collect(s);
+    const { output, diffSummary, pullRequests, diffText } = await bridge.collect(s);
     await this.settleAcu(s);
     const demoLabel = bridge.isDemo
       ? '> ⚠️ DEMO EXECUTION — simulated by the demo backend, not a real coding agent.\n\n'
@@ -440,6 +469,20 @@ export class ExecutionService {
         }, `agent:${s.agentId}`);
         if (s.taskId) this.tasks.linkArtifact(s.taskId, artifact.id);
 
+        // R1: the real unified diff (from `gh pr diff`) lands as its own
+        // artifact — Studio's Files view + reviewers can read the actual
+        // patch, not just a stat line.
+        if (diffText?.trim()) {
+          const diffArt = this.artifacts.create({
+            projectId: s.projectId,
+            path: DIFF_PATH(s.id),
+            name: `Execution diff ${s.id}`,
+            content: diffText,
+            sourceTaskId: s.taskId ?? undefined,
+          }, `agent:${s.agentId}`);
+          if (s.taskId) this.tasks.linkArtifact(s.taskId, diffArt.id);
+        }
+
         this.evidence.create({
           projectId: s.projectId,
           kind: 'observation',
@@ -450,7 +493,10 @@ export class ExecutionService {
         }, `agent:${s.agentId}`);
       }
 
-      this.patch(id, { status: 'completed', resultSummary: output.slice(0, 4_000), diffSummary });
+      this.patch(id, {
+        status: 'completed', resultSummary: output.slice(0, 4_000), diffSummary,
+        ...(pullRequests?.length ? { pullRequests } : {}),
+      });
       this.events.append(s.projectId, 'execution.collected', actor,
         `Execution session ${id} collected → ${RESULT_PATH(id)}${bridge.isDemo ? ' [DEMO]' : ''}`,
         { taskId: s.taskId, data: { sessionId: id, artifactId: artifact.id } });
@@ -640,19 +686,21 @@ export class ExecutionService {
     this.db.prepare(`
       INSERT INTO execution_sessions (id, project_id, task_id, agent_id, backend, status,
         instructions, worktree, dispatch_id, run_id, worktree_id, repo_id, result_summary, diff_summary,
+        pull_requests, remote_status_detail,
         verify_command, verify_status, verify_output, stop_outcome, remote_pending,
         created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(s.id, s.projectId, s.taskId, s.agentId, s.backend, s.status,
       s.instructions, s.worktree, s.dispatchId, s.runId, s.worktreeId, s.repoId,
       s.resultSummary, s.diffSummary,
+      JSON.stringify(s.pullRequests), s.remoteStatusDetail,
       s.verifyCommand, s.verifyStatus, s.verifyOutput, s.stopOutcome,
       s.remotePending ? 1 : 0, s.createdAt, s.updatedAt);
   }
 
   private patch(id: string, p: Partial<Pick<ExecutionSession,
     'status' | 'worktree' | 'dispatchId' | 'runId' | 'worktreeId' | 'repoId' |
-    'resultSummary' | 'diffSummary' |
+    'resultSummary' | 'diffSummary' | 'pullRequests' | 'remoteStatusDetail' |
     'verifyCommand' | 'verifyStatus' | 'verifyOutput' |
     'stopOutcome' | 'remotePending'>>): void {
     const cur = this.get(id);
@@ -660,12 +708,14 @@ export class ExecutionService {
     this.db.prepare(`
       UPDATE execution_sessions SET status = ?, worktree = ?, dispatch_id = ?,
         run_id = ?, worktree_id = ?, repo_id = ?,
-        result_summary = ?, diff_summary = ?, verify_command = ?,
+        result_summary = ?, diff_summary = ?, pull_requests = ?, remote_status_detail = ?,
+        verify_command = ?,
         verify_status = ?, verify_output = ?, stop_outcome = ?, remote_pending = ?,
         updated_at = ?
       WHERE id = ?
     `).run(next.status, next.worktree, next.dispatchId, next.runId, next.worktreeId, next.repoId,
-      next.resultSummary, next.diffSummary, next.verifyCommand,
+      next.resultSummary, next.diffSummary, JSON.stringify(next.pullRequests), next.remoteStatusDetail,
+      next.verifyCommand,
       next.verifyStatus, next.verifyOutput, next.stopOutcome,
       next.remotePending ? 1 : 0,
       next.updatedAt, id);

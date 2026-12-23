@@ -171,6 +171,12 @@ export default function StudioPage() {
 
             {sessionTab === 'summary' && (
               <>
+                {session.status === 'failed' && session.remoteStatusDetail && (
+                  <div className="card" style={{ borderColor: 'var(--danger, #b55)' }}>
+                    <h3>Why it failed</h3>
+                    <pre className="mono-block">remote: {session.remoteStatusDetail}</pre>
+                  </div>
+                )}
                 <div className="card">
                   <h3>Result</h3>
                   {session.resultSummary
@@ -190,6 +196,23 @@ export default function StudioPage() {
 
             {sessionTab === 'changes' && (
               <>
+                {session.pullRequests.length > 0 && (
+                  <div className="card">
+                    <h3>Pull requests</h3>
+                    {session.pullRequests.map(pr => (
+                      <div key={pr.url} style={{ fontSize: 13, margin: '4px 0' }}>
+                        <a href={pr.url} target="_blank" rel="noreferrer">{pr.url}</a>
+                        {pr.state && <span className="badge" style={{ marginLeft: 8 }}>{pr.state}</span>}
+                        {(pr.additions !== undefined || pr.deletions !== undefined) && (
+                          <span className="dim" style={{ marginLeft: 8 }}>
+                            +{pr.additions ?? '?'}/-{pr.deletions ?? '?'} · {pr.changedFiles ?? '?'} file(s)
+                          </span>
+                        )}
+                        {pr.title && <div className="dim" style={{ fontSize: 12 }}>{pr.title}</div>}
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {session.diffSummary
                   ? <DiffViewer text={session.diffSummary} title="Code changes" />
                   : <div className="card dim">No code changes reported.</div>}
@@ -227,6 +250,8 @@ export default function StudioPage() {
                   taskId: session.taskId,
                   backend: session.backend,
                   status: session.status,
+                  remoteStatusDetail: session.remoteStatusDetail || undefined,
+                  pullRequests: session.pullRequests.length ? session.pullRequests : undefined,
                   repoId: session.repoId,
                   worktree: session.worktree,
                   createdAt: session.createdAt,

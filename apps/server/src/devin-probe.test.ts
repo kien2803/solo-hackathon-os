@@ -20,7 +20,7 @@ function fakeSession(dispatchId = 'devin-x'): ExecutionSession {
     id: 'exec-x', projectId: 'p', taskId: null, agentId: 'builder',
     backend: 'devin', status: 'running', instructions: '',
     worktree: null, dispatchId, runId: null, worktreeId: null,
-    repoId: null, resultSummary: '', diffSummary: '',
+    repoId: null, resultSummary: '', diffSummary: '', pullRequests: [], remoteStatusDetail: '',
     verifyCommand: '', verifyStatus: '', verifyOutput: '',
     stopOutcome: '', remotePending: false,
     createdAt: '', updatedAt: '',

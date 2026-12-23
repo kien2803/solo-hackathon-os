@@ -392,3 +392,32 @@ full suite green before release.
 | Vite can't resolve `node:sqlite` under vitest | loaded via `createRequire` (already handled) |
 | Windows path handling in workspace boundary | `path.resolve` + prefix check + `PATH_ESCAPE` tests |
 | Scope creep into M2+ during M1 | capability allowlist is data, executor deferred |
+
+---
+
+# Roadmap V2 — Founder phases (2026-12-23)
+
+New operating plan after V1 completion + real-Devin validation.
+Phase 1 is explicitly high priority.
+
+## R1 — Reliability (high priority)
+
+Fix chat bugs; add PR verification and real Git Diff capture for Devin
+sessions; improve session-failure recovery (record the remote reason —
+e.g. `suspended/out_of_quota` — instead of an empty failure; surface
+retryable vs terminal failures).
+
+## R2 — Agent Intelligence
+
+Higher-quality reasoning, better task decomposition, richer handoffs,
+artifact quality evaluation; per-agent skill packs tuned separately.
+
+## R3 — Professional Workspace
+
+Studio polish: real git diffs, test results, CI status, change history;
+full observability over the AI workforce.
+
+## R4 — Autonomous Operations
+
+Agents proactively detect next work, propose coordination and report
+anomalies — the Founder's approval gate stays.

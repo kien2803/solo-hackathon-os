@@ -4,6 +4,39 @@
 > Update it before pausing: what was done, what's next, any open questions.
 > Last updated: 2026-12-23 (FLOWOPS project deleted; GitHub repo pending founder auth)
 
+## 2026-12-23 — Roadmap V2 + Phase R1 (Reliability) implemented
+
+Founder posted a 4-phase roadmap (recorded in `docs/milestones.md` as
+"Roadmap V2"): R1 Reliability (high priority), R2 Agent Intelligence,
+R3 Professional Workspace, R4 Autonomous Operations. R1 implemented:
+
+- **Session failure now records WHY** — `execution_sessions` gained
+  `remote_status_detail` + `pull_requests` (migration v18). `refresh()`
+  probes `bridge.remoteInfo()` on terminal transitions; Devin returns
+  `status:status_detail` (e.g. `suspended:out_of_quota`) + session PRs.
+  The `execution.failed` event, `resultSummary` and Studio's failed
+  session card all carry the reason (previously the founder had to run
+  `devin-inspect` by hand — the DB had failed sessions with empty
+  summaries).
+- **PR verification + real Git Diff** — `DevinBridge.collect()` verifies
+  each reported PR via `gh pr view` (state, title, +add/-del, file
+  count) and fetches the real patch via `gh pr diff --patch` (best-effort:
+  gh-missing → PR recorded unverified, never fabricated). The patch
+  lands as artifact `implementation/exec/<id>.diff`; verified PRs are
+  stored on the session and shown in Studio → Code changes.
+- **Chat fixes** — server: empty provider completion becomes an honest
+  system note instead of a blank bubble; error path bumps `updated_at`;
+  the audit event no longer claims "replied" for a failure note.
+  Web: stale `activeId` across agents reset (foreign conversation could
+  stay selected), send-error path reloads the thread (founder msg is
+  persisted server-side and used to look lost), `newChat`/`convert`
+  errors surfaced, stale-response guard on conversation switching.
+- Studio: "Why it failed" card (remote detail) + Pull requests card.
+
+Tests: 232 green (21 shared + 207 server + 4 web), incl. 2 new
+devin-runtime tests (failure detail recorded; PRs + diff artifact
+persisted). Typecheck + build clean.
+
 ## 2026-12-23 — Copilot demo: honesty fixes after founder screenshot
 
 Founder screenshot exposed two flaws: (1) "No recommendation — all

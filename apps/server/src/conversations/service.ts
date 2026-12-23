@@ -144,15 +144,25 @@ export class ConversationService {
         // queued background work; chat answers stay short.
         { messages, tools: [], maxTokens: 320, priority: 'interactive' },
       );
-      reply = this.append(conversationId, 'agent', resp.content, {
-        skills: resolved.skillIds,
-        usage: resp.usage ?? null,
-        provider: this.provider.name + (this.provider.isDemo ? ' (DEMO)' : ''),
-      });
+      // An empty completion is not a reply — record it honestly instead
+      // of rendering a blank agent bubble.
+      reply = resp.content.trim()
+        ? this.append(conversationId, 'agent', resp.content, {
+            skills: resolved.skillIds,
+            usage: resp.usage ?? null,
+            provider: this.provider.name + (this.provider.isDemo ? ' (DEMO)' : ''),
+          })
+        : this.append(conversationId, 'system',
+            `⚠️ ${agent.name} returned an empty reply — the provider produced no content.`);
     } catch (e) {
       // Budget/policy errors are real failures the Founder must see — let
-      // them surface as API errors, not silent thread messages.
-      if (e instanceof DomainError) throw e;
+      // them surface as API errors, not silent thread messages. The founder
+      // message is already persisted, so bump updated_at before surfacing.
+      if (e instanceof DomainError) {
+        this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?')
+          .run(now(), conversationId);
+        throw e;
+      }
       // Provider failures get an honest system message in the thread, not
       // a fabricated agent reply.
       reply = this.append(conversationId, 'system',
@@ -160,7 +170,9 @@ export class ConversationService {
     }
     this.db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(now(), conversationId);
     this.events.append(conv.projectId, 'conversation.message', `agent:${agent.id}`,
-      `${agent.name} replied in conversation ${conversationId}`,
+      reply.role === 'agent'
+        ? `${agent.name} replied in conversation ${conversationId}`
+        : `${agent.name} could not reply in conversation ${conversationId} (see thread)`,
       { data: { conversationId, messageId: reply.id } });
     return reply;
   }

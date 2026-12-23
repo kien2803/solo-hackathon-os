@@ -23,55 +23,83 @@ export default function ChatPage() {
 
   const agent = agents.find(a => a.id === agentId);
 
-  useEffect(() => {
-    if (!currentProjectId) return;
-    api.listConversations(currentProjectId).then(all => {
+  const loadConversations = () => {
+    if (!currentProjectId) return Promise.resolve();
+    return api.listConversations(currentProjectId).then(all => {
       const mine = all.filter(c => !agentId || c.agentId === agentId);
       setConversations(mine);
-      if (mine.length && !activeId) setActiveId(mine[0].id);
+      // The selection must belong to THIS agent — navigating between
+      // agents used to leave a foreign conversation open.
+      if (!mine.some(c => c.id === activeId)) {
+        setActiveId(mine[0]?.id ?? null);
+      }
     }).catch(e => setError(e.message));
-  }, [currentProjectId, agentId]);
+  };
+
+  useEffect(() => { loadConversations(); }, [currentProjectId, agentId]);
 
   useEffect(() => {
     if (!activeId) { setMessages([]); setConv(null); return; }
-    api.getConversation(activeId).then(r => {
+    // Guard against a stale response landing after the selection changed.
+    const wanted = activeId;
+    api.getConversation(wanted).then(r => {
+      if (wanted !== activeIdRef.current) return;
       setConv(r.conversation);
       setMessages(r.messages);
     }).catch(e => setError(e.message));
   }, [activeId]);
 
+  const activeIdRef = useRef<string | null>(null);
+  activeIdRef.current = activeId;
+
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages.length]);
 
   const newChat = async () => {
     if (!currentProjectId || !agentId) return;
-    const c = await api.createConversation(currentProjectId, agentId);
-    setConversations(prev => [c, ...prev]);
-    setActiveId(c.id);
+    try {
+      const c = await api.createConversation(currentProjectId, agentId);
+      setConversations(prev => [c, ...prev]);
+      setActiveId(c.id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
 
   const send = async () => {
     const content = draft.trim();
     if (!content || !activeId || sending) return;
     setSending(true);
+    let ok = false;
     try {
       await api.sayToConversation(activeId, content);
-      setDraft('');
+      ok = true;
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    // The founder message is persisted server-side even when the reply
+    // failed — reload the thread either way so nothing looks lost.
+    try {
       const r = await api.getConversation(activeId);
       setMessages(r.messages);
       setConv(r.conversation);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setSending(false);
+    } catch { /* thread reload is best-effort */ }
+    if (ok) {
+      setDraft('');
+      loadConversations(); // updated_at changed — re-sort the rail
     }
+    setSending(false);
   };
 
   const convert = async () => {
     if (!activeId) return;
-    const task = await api.convertConversation(activeId);
-    await refreshProject();
-    navigate(`/tasks`);
-    return task;
+    try {
+      const task = await api.convertConversation(activeId);
+      await refreshProject();
+      navigate(`/tasks`);
+      return task;
+    } catch (e) {
+      setError((e as Error).message);
+    }
   };
 
   if (!agent) {

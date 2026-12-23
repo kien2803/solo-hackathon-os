@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { ExecConfig } from '../../config.js';
 import { DomainError } from '../../domain/errors.js';
-import type { ExecutionSession } from '@shos/shared';
+import type { ExecutionSession, ExecPullRequest } from '@shos/shared';
 import { DevinBridge } from './devin.js';
 
 // ExecutionBridge — how a task handoff reaches a real coding agent.
@@ -42,6 +42,19 @@ export interface CollectedResult {
   output: string;
   /** `git diff --stat` of the worktree, when available. */
   diffSummary: string;
+  /** Pull requests the session produced (cloud backends like Devin). */
+  pullRequests?: ExecPullRequest[];
+  /** Full unified diff text when the backend can provide one (Devin
+   *  fetches it from GitHub via `gh pr diff`). */
+  diffText?: string;
+}
+
+/** Richer probe than `status()` — backends that can report *why* return
+ *  the remote detail (e.g. Devin's 'suspended:out_of_quota') plus any
+ *  pull requests the session has already produced. */
+export interface RemoteInfo {
+  statusDetail?: string;
+  pullRequests?: ExecPullRequest[];
 }
 
 /** How the worker actually ended — cancel() records this honestly. */
@@ -62,6 +75,8 @@ export interface ExecutionBridge {
     acuLimit?: number | null;
   }): Promise<DispatchOutcome>;
   status(session: ExecutionSession): Promise<BridgeSessionStatus>;
+  /** Optional richer probe — remote failure reason + PRs so far. */
+  remoteInfo?(session: ExecutionSession): Promise<RemoteInfo>;
   collect(session: ExecutionSession): Promise<CollectedResult>;
   stop(session: ExecutionSession): Promise<StopOutcome>;
 }

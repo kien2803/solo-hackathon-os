@@ -6,7 +6,7 @@ import { buildApp } from './app.js';
 import { waitForRun } from './test-utils.js';
 import type { FastifyInstance } from 'fastify';
 import type { AgentRun, ExecutionSession, UsageRecord } from '@shos/shared';
-import type { ExecutionBridge } from './runtime/exec/bridge.js';
+import type { ExecutionBridge, RemoteInfo, CollectedResult } from './runtime/exec/bridge.js';
 import type { ExecConfig } from './config.js';
 
 // Devin-agent-runtime — runs driven by real backend sessions:
@@ -23,6 +23,12 @@ class CapturingDevinBridge implements ExecutionBridge {
   isDemo = false;
   done = false;
   failDispatch = false;
+  /** Simulates a remote-reported failure (e.g. suspended:out_of_quota). */
+  failRemote = false;
+  remoteInfoResult: RemoteInfo = {};
+  collectResult: CollectedResult = {
+    output: '[devin] implemented + tests pass', diffSummary: 'pr/7',
+  };
   acus: number | null = 2;
   /** What stop() reports — 'abandoned' simulates an unconfirmed remote stop. */
   stopResult: 'stopped' | 'abandoned' = 'stopped';
@@ -33,8 +39,12 @@ class CapturingDevinBridge implements ExecutionBridge {
     return { dispatchId: `devin-${input.sessionId}`, runId: null,
       worktree: null, worktreeId: null };
   }
-  async status() { return this.done ? 'done' as const : 'running' as const; }
-  async collect() { return { output: '[devin] implemented + tests pass', diffSummary: 'pr/7' }; }
+  async status() {
+    return this.failRemote ? 'failed' as const
+      : this.done ? 'done' as const : 'running' as const;
+  }
+  async remoteInfo() { return this.remoteInfoResult; }
+  async collect() { return this.collectResult; }
   async usage() { return { acus: this.acus }; }
   async stop() { return this.stopResult; }
 }
@@ -408,5 +418,58 @@ describe('devin run engine', () => {
     expect(finished.error).toContain('poll failed');
     const after = (await call('GET', `/api/tasks/${t.id}`)).body as { status: string };
     expect(after.status).toBe('failed');
+  });
+
+  it('a remote failure records WHY — status_detail lands on the session', async () => {
+    // The session dies remotely (suspended:out_of_quota). Before R1 the
+    // session recorded 'failed' with an empty summary — the founder had
+    // to inspect Devin by hand to learn the reason.
+    const p = await project();
+    await repo(p.id);
+    const t = await task(p.id, 'builder');
+    const run = (await call('POST', `/api/tasks/${t.id}/run`, {
+      engine: 'devin', confirmed: true,
+    })).body as AgentRun;
+    await new Promise(r => setTimeout(r, 100));
+    bridge.remoteInfoResult = { statusDetail: 'suspended:out_of_quota' };
+    bridge.failRemote = true;
+    const finished = await waitForRun(app, run.id);
+    expect(finished.status).toBe('failed');
+    const s = ((await call('GET', `/api/projects/${p.id}/executions`))
+      .body as ExecutionSession[])[0];
+    expect(s.status).toBe('failed');
+    expect(s.remoteStatusDetail).toBe('suspended:out_of_quota');
+    expect(s.resultSummary).toContain('out_of_quota');
+    const after = (await call('GET', `/api/tasks/${t.id}`)).body as { status: string };
+    expect(after.status).toBe('failed');
+  });
+
+  it('collect persists PRs and the real unified diff as an artifact', async () => {
+    const p = await project();
+    await repo(p.id);
+    const t = await task(p.id, 'builder');
+    bridge.collectResult = {
+      output: '[devin] opened PR #7',
+      diffSummary: 'Pull requests:\nhttps://github.com/acme/app/pull/7 — OPEN · +10/-2 · 3 file(s)',
+      pullRequests: [{
+        url: 'https://github.com/acme/app/pull/7', state: 'OPEN',
+        title: 'stage B', additions: 10, deletions: 2, changedFiles: 3,
+      }],
+      diffText: 'diff --git a/x.ts b/x.ts\n+const x = 1;\n',
+    };
+    const run = (await call('POST', `/api/tasks/${t.id}/run`, {
+      engine: 'devin', confirmed: true,
+    })).body as AgentRun;
+    bridge.done = true;
+    expect((await waitForRun(app, run.id)).status).toBe('completed');
+    const s = ((await call('GET', `/api/projects/${p.id}/executions`))
+      .body as ExecutionSession[])[0];
+    expect(s.status).toBe('completed');
+    expect(s.pullRequests).toHaveLength(1);
+    expect(s.pullRequests[0].state).toBe('OPEN');
+    // The full patch lands as its own artifact next to the result doc.
+    const arts = ((await call('GET', `/api/projects/${p.id}/artifacts`))
+      .body as { path: string }[]).map(a => a.path);
+    expect(arts).toContain(`implementation/exec/${s.id}.diff`);
   });
 });
